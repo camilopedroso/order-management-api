@@ -1,0 +1,220 @@
+# =============================================================================
+#  Payment service: a guided tour
+# =============================================================================
+#  Requires the VS Code extension "REST Client" (humao.rest-client).
+#  Click "Send Request" above each request, from top to bottom: some reuse
+#  values from earlier ones (marked "needs: <name>").
+#
+#  The payment service has no API of its own for orders: it reads
+#  order.created from RabbitMQ, charges the order with a simulated provider
+#  and answers with payment.approved or payment.rejected. Its only
+#  endpoints control the simulation, and exist only in Development.
+#
+#  Start both services: in VS Code, F5 with "All services" selected starts
+#  them, with SQL Server and RabbitMQ in Docker (compose.yaml). Or, by
+#  hand, each command in its own terminal:
+#    docker compose up -d --wait sqlserver rabbitmq
+#    dotnet run --project src/Api
+#    dotnet run --project src/PaymentService
+#  In Development, the payment service creates its own database, Payments,
+#  when it starts.
+#
+#  Section 2 places orders through the orders API and watches them change
+#  as the payments are answered. The idempotency keys are generated with
+#  {{$guid}}, so the file can run as many times as needed. Out of stock?
+#  Run scripts/restock.sql.
+# =============================================================================
+
+@baseUrl = http://localhost:5081
+@api = {{baseUrl}}/api
+@ordersApi = http://localhost:5080/api
+
+
+###
+# =============================================================================
+#  1. The simulation
+# =============================================================================
+#  Two knobs, changed with the service running:
+#  - declineAbove: payments above this amount are rejected, as a card limit
+#    would reject them; null rejects none. A business answer: the order
+#    becomes PaymentRejected and gives its stock back.
+#  - transientFailureRate: the fraction of payments that fail as if the
+#    provider were down, from 0 to 1. Not an answer: the message is tried
+#    again later (see 2.6).
+#  The PUT replaces both at once; a field left out gets its default (null,
+#  0). It changes only the running process: a restart goes back to the
+#  appsettings.
+
+### 1.1 The current behavior
+#   200 { "declineAbove": 1000.00, "transientFailureRate": 0 } on a fresh
+#   start: the values of src/PaymentService/appsettings.json.
+GET {{api}}/simulation
+
+### 1.2 Back to the appsettings' behavior
+#   200 with the new settings.
+PUT {{api}}/simulation
+Content-Type: application/json
+
+{
+    "declineAbove": 1000.00,
+    "transientFailureRate": 0
+}
+
+### 1.3 Every payment rejected
+#   200. Any amount is above a limit of 0.
+PUT {{api}}/simulation
+Content-Type: application/json
+
+{
+    "declineAbove": 0,
+    "transientFailureRate": 0
+}
+
+### 1.4 Invalid values: 400 by field, and the simulation does not change
+#   400 ValidationProblemDetails, with "errors" for declineAbove and
+#   transientFailureRate.
+PUT {{api}}/simulation
+Content-Type: application/json
+
+{
+    "declineAbove": -1,
+    "transientFailureRate": 1.5
+}
+
+### 1.5 A number written as text: 400
+#   400 ProblemDetails. Numbers must be JSON numbers, as in the orders API.
+PUT {{api}}/simulation
+Content-Type: application/json
+
+{
+    "declineAbove": "1000",
+    "transientFailureRate": 0
+}
+
+
+###
+# =============================================================================
+#  2. The saga, end to end
+# =============================================================================
+#  Each order below leaves Pending on its own, usually within two seconds:
+#  the orders API publishes order.created, this service answers, and the
+#  orders API applies the answer.
+
+### 2.1 Back to the appsettings' behavior (the same request as 1.2)
+PUT {{api}}/simulation
+Content-Type: application/json
+
+{
+    "declineAbove": 1000.00,
+    "transientFailureRate": 0
+}
+
+### 2.2 A token for CUST-1001 (orders API, Development only)
+# @name login
+POST {{ordersApi}}/dev/token
+Content-Type: application/json
+
+{
+    "customerId": "CUST-1001"
+}
+
+### 2.3 An order within the limit (needs: login)
+#   201, status "Pending", totalAmount 150.00.
+# @name approvedOrder
+POST {{ordersApi}}/orders
+Authorization: Bearer {{login.response.body.accessToken}}
+Idempotency-Key: {{$guid}}
+Content-Type: application/json
+
+{
+    "customerId": "CUST-1001",
+    "items": [
+        { "productId": "PROD-001", "quantity": 2 },
+        { "productId": "PROD-002", "quantity": 1 }
+    ]
+}
+
+### 2.4 A moment later, the same order: "Confirmed" (needs: approvedOrder)
+#   200, status "Confirmed": the payment was approved.
+GET {{ordersApi}}/orders/{{approvedOrder.response.body.id}}
+Authorization: Bearer {{login.response.body.accessToken}}
+
+### 2.5 An order above the limit: one 27-inch monitor, 1299.90
+#   201, status "Pending". Then send 2.5a.
+# @name rejectedOrder
+POST {{ordersApi}}/orders
+Authorization: Bearer {{login.response.body.accessToken}}
+Idempotency-Key: {{$guid}}
+Content-Type: application/json
+
+{
+    "customerId": "CUST-1001",
+    "items": [
+        { "productId": "PROD-003", "quantity": 1 }
+    ]
+}
+
+### 2.5a A moment later: "PaymentRejected" (needs: rejectedOrder)
+#   200, status "PaymentRejected": the payment was rejected, and the
+#   monitor went back to the stock (the saga's compensation). A final
+#   status: the order can no longer be cancelled (409
+#   Order.CannotBeCancelled).
+GET {{ordersApi}}/orders/{{rejectedOrder.response.body.id}}
+Authorization: Bearer {{login.response.body.accessToken}}
+
+### 2.6 The provider down: every charge fails for now
+#   200. Then send 2.6a and 2.6b.
+PUT {{api}}/simulation
+Content-Type: application/json
+
+{
+    "declineAbove": 1000.00,
+    "transientFailureRate": 1
+}
+
+### 2.6a An order while the provider is down (needs: login)
+#   201, status "Pending".
+#   The payment service logs a warning for each attempt: the message waits
+#   in payment.order-created.retry.1 (5 s), then .retry.2 (30 s), then
+#   .retry.3 (2 min). After the fourth failure, it goes to
+#   payment.order-created.dlq, and the order stays Pending.
+# @name delayedOrder
+POST {{ordersApi}}/orders
+Authorization: Bearer {{login.response.body.accessToken}}
+Idempotency-Key: {{$guid}}
+Content-Type: application/json
+
+{
+    "customerId": "CUST-1001",
+    "items": [
+        { "productId": "PROD-004", "quantity": 1 }
+    ]
+}
+
+### 2.6b Still "Pending" while the provider is down (needs: delayedOrder)
+#   200, status "Pending". Send 2.1 (the provider back), wait for the next
+#   attempt (at most 2 minutes), and send this again: "Confirmed".
+GET {{ordersApi}}/orders/{{delayedOrder.response.body.id}}
+Authorization: Bearer {{login.response.body.accessToken}}
+
+
+###
+# =============================================================================
+#  3. Where to look
+# =============================================================================
+#
+#  3.1 RabbitMQ (http://localhost:15672, guest / guest)
+#      - Tab "Exchanges": orders (read by this service) and payments (where
+#        it publishes its answers).
+#      - Tab "Queues and Streams": payment.order-created, with its wait
+#        queues (.retry.1, .retry.2, .retry.3) and its dead-letter queue
+#        (.dlq). In a wait queue or in the .dlq, "Get messages" shows each
+#        message's x-attempt and x-error headers.
+#
+#  3.2 The database Payments (the same SQL Server, a database of its own)
+#      One row per order, with the answer and, for a rejection, its reason:
+#        SELECT OrderId, Amount, Status, Reason, ProcessedAt
+#        FROM [Payments].[Payments] ORDER BY ProcessedAt DESC;
+#      The answers, published through the outbox, as in the orders API:
+#        SELECT Type, Content, ProcessedAt
+#        FROM [Messaging].[OutboxMessages] ORDER BY OccurredAt DESC;

@@ -1,8 +1,12 @@
 using Testcontainers.RabbitMq;
 
-namespace OrderManagement.Infrastructure.IntegrationTests;
+namespace OrderManagement.Tests.Shared;
 
 /// <summary>A RabbitMQ in a container, shared by the messaging tests.</summary>
+/// <remarks>
+///     Shared by the orders and payment integration tests, included in each
+///     project as a linked file.
+/// </remarks>
 public sealed class RabbitMqFixture : IAsyncLifetime
 {
     // The same image the docker compose will use.

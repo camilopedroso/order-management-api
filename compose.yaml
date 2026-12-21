@@ -1,0 +1,60 @@
+# The infrastructure the services need on a developer's machine: SQL Server
+# and RabbitMQ, on the ports and with the password of the
+# appsettings.Development.json files.
+#
+# Started by F5 in VS Code ("All services", in .vscode/launch.json), or by
+# hand:
+#   docker compose up -d --wait sqlserver rabbitmq
+# The services themselves run in the debugger, outside Docker.
+#
+# The volumes keep the databases and the queues between restarts;
+# "docker compose down -v" erases them.
+
+name: order-management
+
+services:
+  sqlserver:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    environment:
+      ACCEPT_EULA: "Y"
+      # Development only: the same password as the connection strings of
+      # the appsettings.Development.json files.
+      MSSQL_SA_PASSWORD: "OrderManagement_Dev1!"
+    ports:
+      - "1433:1433"
+    volumes:
+      - sqlserver-data:/var/opt/mssql
+    # Healthy only when it accepts a query: "up --wait" returns then, and
+    # the services do not start against a database still booting.
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          /opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa
+          -P "$${MSSQL_SA_PASSWORD}" -Q "SELECT 1" -b -o /dev/null
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+
+  rabbitmq:
+    # With the management UI: http://localhost:15672 (guest / guest).
+    image: rabbitmq:4-management
+    # Fixed: RabbitMQ names its data folder after the host name, so a new
+    # container with another name would not find the queues in the volume.
+    hostname: rabbitmq
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    volumes:
+      - rabbitmq-data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+
+volumes:
+  sqlserver-data:
+  rabbitmq-data:

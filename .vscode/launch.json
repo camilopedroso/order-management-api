@@ -1,0 +1,50 @@
+{
+  // F5 with "All services" selected starts everything: SQL Server and
+  // RabbitMQ in Docker, then the orders API and the payment service in the
+  // debugger, with breakpoints in both. Stopping one stops the other.
+  // Each service can also be debugged alone; then the infrastructure must
+  // already be up (docker compose up -d --wait sqlserver rabbitmq).
+  // In Development, each service creates or updates its own database at
+  // startup.
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Orders API",
+      "type": "coreclr",
+      "request": "launch",
+      "preLaunchTask": "build: orders api",
+      "program": "${workspaceFolder}/src/Api/bin/Debug/net10.0/OrderManagement.Api.dll",
+      "cwd": "${workspaceFolder}/src/Api",
+      "env": {
+        "ASPNETCORE_ENVIRONMENT": "Development",
+        "ASPNETCORE_URLS": "http://localhost:5080"
+      },
+      // Opens Swagger UI once the API listens.
+      "serverReadyAction": {
+        "action": "openExternally",
+        "pattern": "\\bNow listening on:\\s+(https?://\\S+)",
+        "uriFormat": "%s/swagger"
+      }
+    },
+    {
+      "name": "Payment service",
+      "type": "coreclr",
+      "request": "launch",
+      "preLaunchTask": "build: payment service",
+      "program": "${workspaceFolder}/src/PaymentService/bin/Debug/net10.0/OrderManagement.PaymentService.dll",
+      "cwd": "${workspaceFolder}/src/PaymentService",
+      "env": {
+        "ASPNETCORE_ENVIRONMENT": "Development",
+        "ASPNETCORE_URLS": "http://localhost:5081"
+      }
+    }
+  ],
+  "compounds": [
+    {
+      "name": "All services",
+      "configurations": ["Orders API", "Payment service"],
+      "preLaunchTask": "infrastructure: up",
+      "stopAll": true
+    }
+  ]
+}

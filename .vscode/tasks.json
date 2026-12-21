@@ -1,0 +1,35 @@
+{
+  // The tasks the debug configurations of launch.json run before starting.
+  "version": "2.0.0",
+  "tasks": [
+    {
+      // SQL Server and RabbitMQ (compose.yaml). --wait returns only when
+      // both are healthy, so no service starts against a broker or a
+      // database still booting. Already running? It returns at once.
+      "label": "infrastructure: up",
+      "type": "shell",
+      "command": "docker compose up -d --wait sqlserver rabbitmq",
+      "options": { "cwd": "${workspaceFolder}" },
+      "problemMatcher": []
+    },
+    {
+      // One project each, so the two builds of "All services" can run at
+      // the same time: they share no project.
+      "label": "build: orders api",
+      "type": "process",
+      "command": "dotnet",
+      "args": ["build", "${workspaceFolder}/src/Api/OrderManagement.Api.csproj"],
+      "problemMatcher": "$msCompile"
+    },
+    {
+      "label": "build: payment service",
+      "type": "process",
+      "command": "dotnet",
+      "args": [
+        "build",
+        "${workspaceFolder}/src/PaymentService/OrderManagement.PaymentService.csproj"
+      ],
+      "problemMatcher": "$msCompile"
+    }
+  ]
+}

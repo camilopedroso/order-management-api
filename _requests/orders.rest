@@ -5,14 +5,10 @@
 #  Click "Send Request" above each request, from top to bottom: some reuse
 #  values from earlier ones (marked "needs: <name>").
 #
-#  Start the API first. It needs a SQL Server on localhost:1433 with the
-#  password in src/Api/appsettings.Development.json, and a RabbitMQ on
-#  localhost:5672; for example:
-#    docker run -d --name order-management-sql -e ACCEPT_EULA=Y
-#      -e "MSSQL_SA_PASSWORD=OrderManagement_Dev1!" -p 1433:1433
-#      mcr.microsoft.com/mssql/server:2022-latest
-#    docker run -d --name order-management-rabbitmq -p 5672:5672
-#      -p 15672:15672 rabbitmq:4-management
+#  Start the API first. In VS Code, F5 with "All services" selected starts
+#  everything: SQL Server and RabbitMQ in Docker (compose.yaml), the API
+#  and the payment service. Or, by hand:
+#    docker compose up -d --wait sqlserver rabbitmq
 #    dotnet run --project src/Api
 #  Without RabbitMQ, the API still answers every request below; only the
 #  messages wait (see section 9).

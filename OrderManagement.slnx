@@ -11,6 +11,7 @@
     <Project Path="src/Contracts/OrderManagement.Contracts.csproj" />
     <Project Path="src/Domain/OrderManagement.Domain.csproj" />
     <Project Path="src/Infrastructure/OrderManagement.Infrastructure.csproj" />
+    <Project Path="src/PaymentService/OrderManagement.PaymentService.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <File Path="tests/Directory.Build.props" />
@@ -19,5 +20,7 @@
     <Project Path="tests/Architecture.Tests/OrderManagement.Architecture.Tests.csproj" />
     <Project Path="tests/Domain.UnitTests/OrderManagement.Domain.UnitTests.csproj" />
     <Project Path="tests/Infrastructure.IntegrationTests/OrderManagement.Infrastructure.IntegrationTests.csproj" />
+    <Project Path="tests/PaymentService.IntegrationTests/OrderManagement.PaymentService.IntegrationTests.csproj" />
+    <Project Path="tests/PaymentService.UnitTests/OrderManagement.PaymentService.UnitTests.csproj" />
   </Folder>
 </Solution>

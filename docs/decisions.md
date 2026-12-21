@@ -138,3 +138,61 @@ checks when it changes.
 **When to revisit.** When the hand-written retries, outbox and inbox become
 a maintenance burden, a framework (MassTransit, Wolverine,
 NServiceBus) takes their place, as the entry above explains.
+
+## Order lifecycle: why Shipped is the non-cancellable state
+
+**Context.** The assessment asks that an order not be cancelled "after
+reaching a non-cancellable state", without saying which state that is.
+
+**Decision.** An order starts as Pending, with its stock already reserved.
+An approved payment takes it to Confirmed, and the shipment to Shipped. The
+customer can cancel while the order is Pending or Confirmed.
+
+**Why Shipped.** Before that, the goods have not left: cancelling only gives
+the stock back. After Shipped, cancelling is no longer a change of status
+but a return, a different process, with transport and inspection. That is
+why Shipped is final, as are Cancelled and PaymentRejected.
+
+**Races.** The customer and the services act at the same time, so a
+message may arrive for an order that has already changed:
+
+- a payment approved for an order already cancelled;
+- a shipment of a cancelled order.
+
+Neither breaks anything: the order stays as it is, and the log warns that
+the payment must be refunded or the goods collected.
+
+## The payment and warehouse services
+
+**Context.** The assessment asks for asynchronous processing, but does not
+say what happens after an order is created.
+
+**Decision.** The payment and warehouse services close the saga. Each one
+is a separate microservice, as the orders service is:
+
+- its own process, deployed and scaled on its own;
+- its own database, which no other service reads;
+- no shared code: each keeps its own copy of the messages it reads and
+  writes;
+- it talks to the others only through RabbitMQ messages, never over HTTP.
+
+**Why in one repository.** Only so the whole solution can be read, run and
+evaluated in one place. No project of one service references a project of
+another, and an architecture test fails if one ever does. Moving a
+service to a repository of its own would change no code.
+
+**Running them together.** In VS Code, F5 with "All services" selected
+(`.vscode/launch.json`) starts SQL Server and RabbitMQ in Docker
+(`compose.yaml`) and both services in the debugger, with breakpoints in
+each.
+
+**Why the payment service is simulated.** There is no real provider. What
+matters is showing its three outcomes: approved, rejected, and a provider
+that is down.
+
+**Why it has no layers.** It is a single project: one consumer, one table
+and two control endpoints, available only in Development. Layers there
+would add files without separating anything.
+
+**When to revisit.** If it became a real service, with a provider, refunds
+and chargebacks, it would get layers, like the orders service.
