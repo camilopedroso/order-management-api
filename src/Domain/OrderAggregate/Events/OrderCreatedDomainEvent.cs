@@ -12,6 +12,9 @@ namespace OrderManagement.Domain.OrderAggregate.Events;
 /// <param name="CustomerId">Who placed the order.</param>
 /// <param name="TotalAmount">How much the payment is for.</param>
 /// <remarks>
+///     Saga: it ends step 1 (the order and its stock reservation were
+///     committed) and starts step 2 in the payment service. See the remarks
+///     of <c>Order</c> for the whole saga.
 ///     It is stored in the outbox under its full type name, as JSON:
 ///     renaming, moving or changing it breaks the messages still pending.
 ///     The values are plain types, not domain types, for the same reason.

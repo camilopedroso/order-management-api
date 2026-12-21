@@ -8,6 +8,7 @@ namespace OrderManagement.Application.Orders.Commands.ShipOrder;
 
 /// <summary>Marks the order as shipped.</summary>
 /// <remarks>
+///     Saga: runs step 5, the last one (see the remarks of <c>Order</c>).
 ///     <c>Order.CannotBeShipped</c> on a cancelled order means the customer
 ///     cancelled after the goods had already left: the consumer logs it,
 ///     because in a real system it would start a return. A

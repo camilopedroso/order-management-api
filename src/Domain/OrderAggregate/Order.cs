@@ -12,10 +12,83 @@ namespace OrderManagement.Domain.OrderAggregate;
 ///     orders: repositories load and save it whole, with its items.
 /// </summary>
 /// <remarks>
-///     The class knows nothing about persistence. The idempotency key that
-///     prevents duplicate orders is not here either: it belongs to the
-///     request, not to the business, and the Application and the
-///     Infrastructure deal with it.
+///     <para>
+///         The class knows nothing about persistence. The idempotency key
+///         that prevents duplicate orders is not here either: it belongs to
+///         the request, not to the business, and the Application and the
+///         Infrastructure deal with it.
+///     </para>
+///     <para>
+///         THE ORDER SAGA: an order's status is the state of a saga. This
+///         is the overview; each method says which step it runs.
+///     </para>
+///     <para>
+///         What a saga is: a sequence of local transactions, one per
+///         service, each one publishing the event that starts the next.
+///         Why it is needed: an order involves three services (Orders,
+///         Payment and Warehouse), each with its own database.
+///         Why not one transaction: a database transaction cannot cover
+///         three databases and a message broker.
+///         Why not a distributed transaction (two-phase commit): it locks
+///         rows in every database until all services answer, so one slow
+///         service stops the others; RabbitMQ does not support it either.
+///         What the saga gains: each service commits on its own and moves
+///         on, even when another one is slow or offline.
+///         What the saga gives up: atomicity across the services; a step
+///         that fails is undone by a compensation (below).
+///     </para>
+///     <para>
+///         Choreography: there is no coordinator; each service listens to
+///         the events it cares about and reacts on its own.
+///         The alternative, orchestration: a coordinator tells each
+///         service what to do; clearer with many steps, but one more
+///         component to build and keep running.
+///         Why choreography here: three services and five steps are easy
+///         to follow without a coordinator.
+///     </para>
+///     <para>
+///         The steps:
+///         1. Orders: <see cref="Place"/> reserves the stock and creates
+///            the order as Pending; OrderCreated goes to the outbox.
+///         2. Payment: approves or refuses the payment, and publishes
+///            PaymentApproved or PaymentRejected.
+///         3a. Orders: <see cref="Confirm"/> (payment approved) makes it
+///             Confirmed; OrderConfirmed goes to the outbox.
+///         3b. Orders: <see cref="RejectPayment"/> (payment refused) makes
+///             it PaymentRejected and gives the stock back: a compensation.
+///         4. Warehouse: prepares the shipment and, after the preparation
+///            time, publishes OrderShipped.
+///         5. Orders: <see cref="Ship"/> makes it Shipped. The saga is
+///            over.
+///     </para>
+///     <para>
+///         Compensation: a new transaction that undoes a step already
+///         committed, because a saga cannot roll it back.
+///         Example: <see cref="RejectPayment"/> gives back the stock that
+///         <see cref="Place"/> reserved.
+///         Why "undo" and not "erase": other requests saw the reservation
+///         while it lasted; the compensation reverses it, it does not hide
+///         it.
+///     </para>
+///     <para>
+///         Lost isolation (the I of ACID): between the steps, others see
+///         the order half done, and events can cross each other.
+///         Race 1: the customer cancels during the payment; the late
+///         PaymentApproved finds a Cancelled order, <see cref="Confirm"/>
+///         refuses it, and the payment must be refunded.
+///         Race 2: the customer cancels while the warehouse ships; the late
+///         OrderShipped finds a Cancelled order, <see cref="Ship"/> refuses
+///         it, and a return must start.
+///         Semantic lock: each method accepts only the statuses it expects,
+///         so a late event never moves the order backwards.
+///     </para>
+///     <para>
+///         Outbox: the event is saved in the same transaction as the
+///         change, so a committed change never loses its event.
+///         At least once: a message may arrive twice, but never zero times.
+///         Inbox: each consumer records the messages it processed, so a
+///         message delivered twice is applied only once.
+///     </para>
 /// </remarks>
 public sealed class Order : AggregateRoot<OrderId>
 {
@@ -65,6 +138,12 @@ public sealed class Order : AggregateRoot<OrderId>
     ///     <see cref="OrderCreatedDomainEvent"/>.
     /// </summary>
     /// <remarks>
+    ///     Saga: step 1, the first local transaction (see the class's
+    ///     remarks).
+    ///     Why the stock is reserved before the payment: so that two
+    ///     customers never pay for the same last unit. If the payment is
+    ///     refused, the compensation (<see cref="RejectPayment"/>) gives it
+    ///     back.
     ///     Why the stock is reserved here, and not by the caller: this is
     ///     the only way to create an order, so an order can never exist
     ///     without its stock reserved.
@@ -184,8 +263,13 @@ public sealed class Order : AggregateRoot<OrderId>
     ///     to prepare the shipment.
     /// </summary>
     /// <remarks>
-    ///     Where it is used: when the payment service reports that the
-    ///     payment was approved.
+    ///     Saga: step 3a, when the payment service reports that the payment
+    ///     was approved (see the class's remarks).
+    ///     What happens if the order is no longer Pending: the customer
+    ///     cancelled while the payment was being processed. The method
+    ///     refuses, the order stays Cancelled, and the caller learns that
+    ///     the payment must be refunded: the race of the saga's lost
+    ///     isolation.
     /// </remarks>
     /// <returns>
     ///     The order, or <c>Order.CannotBeConfirmed</c> when it is not
@@ -212,11 +296,18 @@ public sealed class Order : AggregateRoot<OrderId>
     ///     compensating action of the order's saga.
     /// </summary>
     /// <remarks>
-    ///     Where it is used: when the payment service reports that the
-    ///     payment was refused.
-    ///     Why the products are passed in: the same as in
-    ///     <see cref="Cancel"/>; the stock goes back together with the status
-    ///     change, and only once.
+    ///     Saga: step 3b, the compensation of step 1 (see the class's
+    ///     remarks), when the payment service reports that the payment was
+    ///     refused.
+    ///     What a compensation is: the stock reservation of
+    ///     <see cref="Place"/> was already committed, so it cannot be rolled
+    ///     back; this new transaction does the opposite and gives the stock
+    ///     back.
+    ///     Why the products are passed in: the stock goes back together with
+    ///     the status change, and only once.
+    ///     What happens if the order is no longer Pending: the customer
+    ///     cancelled first, and the cancel already gave the stock back. The
+    ///     method refuses, so the stock is not given back twice.
     /// </remarks>
     /// <param name="products">
     ///     The products of the order's items, loaded by the caller.
@@ -247,8 +338,14 @@ public sealed class Order : AggregateRoot<OrderId>
     ///     Marks the order as shipped; from then on it cannot be cancelled.
     /// </summary>
     /// <remarks>
-    ///     Where it is used: when the warehouse service reports that the
-    ///     order left the warehouse.
+    ///     Saga: step 5, the last one (see the class's remarks), when the
+    ///     warehouse service reports that the order left the warehouse.
+    ///     Why it cannot be cancelled afterwards: the goods are on their
+    ///     way; undoing it would take a return, which is another process.
+    ///     What happens if the order was cancelled in the meantime: the
+    ///     method refuses, the order stays Cancelled, and the caller learns
+    ///     that a return must start: the second race of the saga's lost
+    ///     isolation.
     /// </remarks>
     public Result<Order> Ship()
     {
@@ -267,6 +364,10 @@ public sealed class Order : AggregateRoot<OrderId>
     ///     warehouse to drop a shipment it may be preparing.
     /// </summary>
     /// <remarks>
+    ///     Saga: not a step, but a request from the customer that can cross
+    ///     the saga's events (see the races in the class's remarks). The
+    ///     event it raises reaches the warehouse, which drops the shipment
+    ///     it may be preparing.
     ///     Why the products are passed in: giving the stock back is part of
     ///     cancelling, so it happens here, together with the status change,
     ///     and it can only happen once (a second cancel is refused).

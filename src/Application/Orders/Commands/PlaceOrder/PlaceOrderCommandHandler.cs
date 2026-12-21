@@ -16,6 +16,11 @@ namespace OrderManagement.Application.Orders.Commands.PlaceOrder;
 /// </summary>
 /// <remarks>
 ///     <para>
+///         Saga: runs step 1, the first local transaction; the
+///         OrderCreated event in the outbox starts step 2 in the payment
+///         service (see the remarks of <c>Order</c>).
+///     </para>
+///     <para>
 ///         Duplicates are stopped in two places. The lookup at the start is
 ///         the fast path for an ordinary retry. Two identical requests at
 ///         the same instant both pass it; the unique index on (customer id,

@@ -5,6 +5,8 @@ namespace OrderManagement.Domain.OrderAggregate;
 ///     the statuses; these are an assumption, documented in the README.
 /// </summary>
 /// <remarks>
+///     These are the states of the order saga: each step moves the order
+///     from one to the next (see the remarks of <c>Order</c>).
 ///     Pending → Confirmed → Shipped; Cancelled from Pending or Confirmed;
 ///     PaymentRejected from Pending. Shipped, Cancelled and PaymentRejected
 ///     are final.

@@ -11,6 +11,8 @@ namespace OrderManagement.Application.Orders.Commands.ApproveOrderPayment;
 ///     same transaction.
 /// </summary>
 /// <remarks>
+///     Saga: runs step 3a, the local transaction of the orders after the
+///     payment was approved (see the remarks of <c>Order</c>).
 ///     An error here is information for the consumer, not a failure to
 ///     retry: <c>Order.CannotBeConfirmed</c> means the customer cancelled
 ///     while the payment was being processed, and the money must be

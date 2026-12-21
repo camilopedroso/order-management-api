@@ -12,6 +12,8 @@ namespace OrderManagement.Application.Orders.Commands.RejectOrderPayment;
 ///     transaction.
 /// </summary>
 /// <remarks>
+///     Saga: runs step 3b, the compensation: the stock reserved in step 1
+///     is given back (see the remarks of <c>Order</c>).
 ///     <c>Order.CannotRejectPayment</c> means the customer cancelled first:
 ///     the stock already went back with the cancel, so there is nothing
 ///     left to do. A <c>ConcurrencyConflictException</c> is not caught: the
