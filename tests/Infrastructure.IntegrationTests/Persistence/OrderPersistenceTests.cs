@@ -18,8 +18,8 @@ public class OrderPersistenceTests(SqlServerFixture sqlServer)
     public async Task InitializeAsync()
     {
         await _database.CreateAsync();
-        await _database.AddProductAsync("PROD-001", 50.00m, stock: 10);
-        await _database.AddProductAsync("PROD-002", 25.00m, stock: 5);
+        await _database.AddProductAsync("TEST-001", 50.00m, stock: 10);
+        await _database.AddProductAsync("TEST-002", 25.00m, stock: 5);
     }
 
     public Task DisposeAsync()
@@ -32,11 +32,11 @@ public class OrderPersistenceTests(SqlServerFixture sqlServer)
     [Trait("Category", "Persistence")]
     public async Task Placing_Should_Save_The_Order_Stock_And_Message()
     {
-        // Act: the client sends PROD-002 first, in lower case.
+        // Act: the client sends TEST-002 first, in lower case.
         OrderId id = await _database.PlaceAsync(
             "key-1",
-            new RequestedItem("prod-002", 1),
-            new RequestedItem("PROD-001", 2));
+            new RequestedItem("test-002", 1),
+            new RequestedItem("TEST-001", 2));
 
         // Assert: the order, with its lines in the order sent.
         await using TestScope scope = _database.CreateScope();
@@ -48,11 +48,11 @@ public class OrderPersistenceTests(SqlServerFixture sqlServer)
         order.CreatedAt.Should().Be(TestDatabase.Now);
         List<string> productIds =
             [.. order.Items.Select(item => item.ProductId)];
-        productIds.Should().Equal("PROD-002", "PROD-001");
+        productIds.Should().Equal("TEST-002", "TEST-001");
 
         // The stock reserved in the same transaction.
-        (await _database.StockOfAsync("PROD-001")).Should().Be(8);
-        (await _database.StockOfAsync("PROD-002")).Should().Be(4);
+        (await _database.StockOfAsync("TEST-001")).Should().Be(8);
+        (await _database.StockOfAsync("TEST-002")).Should().Be(4);
 
         // The message for the payment service, waiting in the outbox.
         OutboxMessage message =
@@ -88,30 +88,30 @@ public class OrderPersistenceTests(SqlServerFixture sqlServer)
     public async Task The_Same_Key_Twice_Should_Break_The_Unique_Index()
     {
         // Arrange: the first request saved its order.
-        await _database.PlaceAsync("key-1", new RequestedItem("PROD-001", 1));
+        await _database.PlaceAsync("key-1", new RequestedItem("TEST-001", 1));
         await using TestScope twin = _database.CreateScope();
         await twin.PlaceAsync(
-            "key-1", [new RequestedItem("PROD-002", 1)], _database.Clock);
+            "key-1", [new RequestedItem("TEST-002", 1)], _database.Clock);
 
         // Act
         Func<Task> save = () => twin.UnitOfWork.SaveChangesAsync(default);
 
         // Assert: nothing of the second one was saved.
         await save.Should().ThrowAsync<UniqueConstraintViolationException>();
-        (await _database.StockOfAsync("PROD-002")).Should().Be(5);
+        (await _database.StockOfAsync("TEST-002")).Should().Be(5);
     }
 
     [Fact]
     [Trait("Category", "Persistence")]
     public async Task A_Stale_Stock_Should_Be_A_Concurrency_Conflict()
     {
-        // Arrange: two requests read PROD-001 with 10 units, both reserve.
+        // Arrange: two requests read TEST-001 with 10 units, both reserve.
         await using TestScope first = _database.CreateScope();
         await using TestScope second = _database.CreateScope();
         await first.PlaceAsync(
-            "key-1", [new RequestedItem("PROD-001", 2)], _database.Clock);
+            "key-1", [new RequestedItem("TEST-001", 2)], _database.Clock);
         await second.PlaceAsync(
-            "key-2", [new RequestedItem("PROD-001", 3)], _database.Clock);
+            "key-2", [new RequestedItem("TEST-001", 3)], _database.Clock);
         await first.UnitOfWork.SaveChangesAsync(default);
 
         // Act: the second one saves a stock read before the first save.
@@ -119,7 +119,7 @@ public class OrderPersistenceTests(SqlServerFixture sqlServer)
 
         // Assert: refused, so the first reservation is not overwritten.
         await save.Should().ThrowAsync<ConcurrencyConflictException>();
-        (await _database.StockOfAsync("PROD-001")).Should().Be(8);
+        (await _database.StockOfAsync("TEST-001")).Should().Be(8);
     }
 
     [Fact]
@@ -128,7 +128,7 @@ public class OrderPersistenceTests(SqlServerFixture sqlServer)
     {
         // Arrange
         OrderId id = await _database.PlaceAsync(
-            "key-1", new RequestedItem("PROD-001", 2));
+            "key-1", new RequestedItem("TEST-001", 2));
 
         // Act: the steps of the cancel handler, in a new request.
         await using (TestScope scope = _database.CreateScope())
@@ -146,7 +146,7 @@ public class OrderPersistenceTests(SqlServerFixture sqlServer)
         await using TestScope check = _database.CreateScope();
         OrderDto? saved = await check.Queries.GetByIdAsync(id, default);
         saved!.Status.Should().Be("Cancelled");
-        (await _database.StockOfAsync("PROD-001")).Should().Be(10);
+        (await _database.StockOfAsync("TEST-001")).Should().Be(10);
         List<string> types = await check.Context.OutboxMessages
             .OrderBy(message => message.OccurredAt)
             .Select(message => message.Type)
@@ -160,7 +160,7 @@ public class OrderPersistenceTests(SqlServerFixture sqlServer)
     {
         // Arrange
         OrderId id = await _database.PlaceAsync(
-            "key-1", new RequestedItem("PROD-001", 1));
+            "key-1", new RequestedItem("TEST-001", 1));
         await using TestScope scope = _database.CreateScope();
 
         // Act

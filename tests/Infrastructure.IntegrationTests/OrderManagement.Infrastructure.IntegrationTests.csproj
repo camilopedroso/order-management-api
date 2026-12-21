@@ -5,6 +5,12 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- The restock script, run by RestockScriptTests. -->
+    <None Include="..\..\scripts\restock.sql" Link="restock.sql"
+          CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\..\src\Infrastructure\OrderManagement.Infrastructure.csproj" />
   </ItemGroup>
 

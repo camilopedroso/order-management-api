@@ -181,6 +181,48 @@ namespace OrderManagement.Infrastructure.Persistence.Migrations
                         {
                             t.HasCheckConstraint("CK_Products_StockQuantity", "[StockQuantity] >= 0");
                         });
+
+                    b.HasData(
+                        new
+                        {
+                            Id = "PROD-001",
+                            Name = "Wireless Mouse",
+                            Price = 50.00m,
+                            RowVersion = new byte[0],
+                            StockQuantity = 100
+                        },
+                        new
+                        {
+                            Id = "PROD-002",
+                            Name = "USB-C Keyboard",
+                            Price = 50.00m,
+                            RowVersion = new byte[0],
+                            StockQuantity = 100
+                        },
+                        new
+                        {
+                            Id = "PROD-003",
+                            Name = "27-inch Monitor",
+                            Price = 1299.90m,
+                            RowVersion = new byte[0],
+                            StockQuantity = 100
+                        },
+                        new
+                        {
+                            Id = "PROD-004",
+                            Name = "Laptop Stand",
+                            Price = 89.90m,
+                            RowVersion = new byte[0],
+                            StockQuantity = 100
+                        },
+                        new
+                        {
+                            Id = "PROD-005",
+                            Name = "Noise-Cancelling Headphones",
+                            Price = 349.00m,
+                            RowVersion = new byte[0],
+                            StockQuantity = 100
+                        });
                 });
 
             modelBuilder.Entity("OrderManagement.Infrastructure.Persistence.DataModels.OrderItemDataModel", b =>

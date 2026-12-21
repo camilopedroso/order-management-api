@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using OrderManagement.Domain.ProductAggregate;
 using OrderManagement.Infrastructure.Persistence.DataModels;
+using OrderManagement.Infrastructure.Persistence.Seed;
 
 namespace OrderManagement.Infrastructure.Persistence.Configurations;
 
@@ -25,6 +26,10 @@ internal sealed class ProductConfiguration
         builder.Property(product => product.Price).HasPrecision(18, 2);
 
         builder.Property(product => product.RowVersion).IsRowVersion();
+
+        // The initial catalog, created by a migration (see ProductSeed).
+        IReadOnlyList<ProductDataModel> seed = ProductSeed.Products();
+        builder.HasData(seed);
     }
 
     // The last line of defense: even a bug that skipped the domain's check
