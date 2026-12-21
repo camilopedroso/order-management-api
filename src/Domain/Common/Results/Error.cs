@@ -18,7 +18,15 @@ public enum ErrorType
     Conflict,
 
     /// <summary>The resource does not exist: 404.</summary>
-    NotFound
+    NotFound,
+
+    /// <summary>The caller is not authenticated: 401.</summary>
+    Unauthorized,
+
+    /// <summary>
+    ///     The caller is authenticated, but may not do this: 403.
+    /// </summary>
+    Forbidden
 }
 
 /// <summary>
@@ -73,6 +81,18 @@ public sealed record Error(
     public static Error NotFound(string code, string description)
     {
         Error error = new(code, description, ErrorType.NotFound);
+        return error;
+    }
+
+    public static Error Unauthorized(string code, string description)
+    {
+        Error error = new(code, description, ErrorType.Unauthorized);
+        return error;
+    }
+
+    public static Error Forbidden(string code, string description)
+    {
+        Error error = new(code, description, ErrorType.Forbidden);
         return error;
     }
 }

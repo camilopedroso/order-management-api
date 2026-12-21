@@ -15,7 +15,9 @@ namespace OrderManagement.Application.Orders.Commands.CancelOrder;
 /// </summary>
 /// <remarks>
 ///     The endpoint turns the result into HTTP: 200 with the cancelled
-///     order, 404 when the id does not exist (or is not an order id), and
+///     order, 404 when the id does not exist (or is not an order id, or
+///     the order belongs to another customer, for the reason given in
+///     <c>GetOrderByIdQueryHandler</c>), and
 ///     409 when the status does not allow it (Shipped, Cancelled,
 ///     PaymentRejected) or the data changed at the same time.
 /// </remarks>
@@ -38,17 +40,19 @@ public sealed class CancelOrderCommandHandler(
         Order? order =
             await orderRepository.GetByIdAsync(id!, cancellationToken);
 
-        if (order is null)
+        bool isOwner = order is not null
+            && order.CustomerId == request.CustomerId;
+        if (!isOwner)
         {
             return Errors.Orders.NotFound;
         }
 
         List<string> productIds =
-            [.. order.Items.Select(item => item.ProductId)];
+            [.. order!.Items.Select(item => item.ProductId)];
         IReadOnlyList<Product> products = await productRepository
             .GetByIdsAsync(productIds, cancellationToken);
 
-        Result<Order> cancelled = order.Cancel(products);
+        Result<Order> cancelled = order!.Cancel(products);
 
         if (cancelled.IsError)
         {

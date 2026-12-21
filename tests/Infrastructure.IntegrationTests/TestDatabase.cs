@@ -6,6 +6,7 @@ using OrderManagement.Infrastructure.Persistence;
 using OrderManagement.Infrastructure.Persistence.DataModels;
 using OrderManagement.Infrastructure.Persistence.Queries;
 using OrderManagement.Infrastructure.Persistence.Repositories;
+using OrderManagement.Tests.Shared;
 
 namespace OrderManagement.Infrastructure.IntegrationTests;
 

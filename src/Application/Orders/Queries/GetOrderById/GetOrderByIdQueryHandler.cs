@@ -10,6 +10,11 @@ namespace OrderManagement.Application.Orders.Queries.GetOrderById;
 ///     Reads an order through <see cref="IOrderQueries"/>: no aggregate is
 ///     built and nothing is tracked.
 /// </summary>
+/// <remarks>
+///     Why another customer's order is a 404, and not a 403: a 403 would
+///     confirm that the order exists. The ids are sequential, so anyone
+///     could walk through them and learn how many orders there are.
+/// </remarks>
 public sealed class GetOrderByIdQueryHandler(IOrderQueries orderQueries)
     : IRequestHandler<GetOrderByIdQuery, Result<OrderDto>>
 {
@@ -26,11 +31,13 @@ public sealed class GetOrderByIdQueryHandler(IOrderQueries orderQueries)
         OrderDto? order =
             await orderQueries.GetByIdAsync(id!, cancellationToken);
 
-        if (order is null)
+        bool isOwner = order is not null
+            && order.CustomerId == request.CustomerId;
+        if (!isOwner)
         {
             return Errors.Orders.NotFound;
         }
 
-        return order;
+        return order!;
     }
 }

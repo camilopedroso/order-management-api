@@ -54,6 +54,25 @@ public static class DependencyInjection
         }
     }
 
+    /// <summary>
+    ///     Applies the pending migrations, creating the database and its
+    ///     seed when it does not exist.
+    /// </summary>
+    /// <remarks>
+    ///     Where it is used: at the API's startup, in Development only.
+    ///     Why not in production: there, a schema change is a deliberate
+    ///     step of the deployment, reviewed before it runs, and not a side
+    ///     effect of starting an instance.
+    /// </remarks>
+    public static async Task MigrateDatabaseAsync(
+        this IServiceProvider services)
+    {
+        await using AsyncServiceScope scope = services.CreateAsyncScope();
+        OrderManagementDbContext context = scope.ServiceProvider
+            .GetRequiredService<OrderManagementDbContext>();
+        await context.Database.MigrateAsync();
+    }
+
     // Retries the transient failures of SQL Server (a dropped connection,
     // a failover). Short: with the database really down, a request should
     // fail in seconds, not in minutes.

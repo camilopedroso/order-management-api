@@ -6,6 +6,7 @@ using OrderManagement.Application.Orders;
 using OrderManagement.Domain.OrderAggregate;
 using OrderManagement.Domain.ProductAggregate;
 using OrderManagement.Infrastructure.Outbox;
+using OrderManagement.Tests.Shared;
 
 namespace OrderManagement.Infrastructure.IntegrationTests.Persistence;
 

@@ -35,11 +35,38 @@ public class QueryHandlerTests
         GetOrderByIdQueryHandler handler = new(_orderQueries.Object);
 
         // Act
-        Result<OrderDto> result =
-            await handler.Handle(new GetOrderByIdQuery("ord-10001"), default);
+        GetOrderByIdQuery query = new("ord-10001", TestData.CustomerId);
+        Result<OrderDto> result = await handler.Handle(query, default);
 
         // Assert
         result.Value.Should().Be(order);
+    }
+
+    [Fact]
+    [Trait("Category", "Query")]
+    public async Task GetOrderById_Should_Hide_Another_Customers_Order()
+    {
+        // Arrange: the order exists, but belongs to CUST-1001.
+        OrderDto order = new(
+            "ORD-10001",
+            TestData.CustomerId,
+            "Pending",
+            150.00m,
+            TestData.Now,
+            []);
+        _orderQueries
+            .Setup(queries => queries.GetByIdAsync(
+                OrderId.FromNumber(10001), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(order);
+        GetOrderByIdQueryHandler handler = new(_orderQueries.Object);
+        GetOrderByIdQuery query = new("ORD-10001", "CUST-2002");
+
+        // Act
+        Result<OrderDto> result = await handler.Handle(query, default);
+
+        // Assert: the same answer as for an order that does not exist.
+        result.Errors.Should().ContainSingle()
+            .Which.Should().Be(Errors.Orders.NotFound);
     }
 
     [Theory]
@@ -52,8 +79,8 @@ public class QueryHandlerTests
         GetOrderByIdQueryHandler handler = new(_orderQueries.Object);
 
         // Act
-        Result<OrderDto> result =
-            await handler.Handle(new GetOrderByIdQuery(orderId), default);
+        GetOrderByIdQuery query = new(orderId, TestData.CustomerId);
+        Result<OrderDto> result = await handler.Handle(query, default);
 
         // Assert
         result.Errors.Should().ContainSingle()

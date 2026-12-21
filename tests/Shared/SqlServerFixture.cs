@@ -1,13 +1,15 @@
 using Microsoft.Data.SqlClient;
 using Testcontainers.MsSql;
 
-namespace OrderManagement.Infrastructure.IntegrationTests;
+namespace OrderManagement.Tests.Shared;
 
 /// <summary>
 ///     One SQL Server container for the whole test assembly; each test gets
 ///     its own database in it, so the tests never share data. Needs Docker.
 /// </summary>
 /// <remarks>
+///     Shared by the Infrastructure and API integration tests, included in
+///     each project as a linked file.
 ///     Why a real SQL Server, and not EF's in-memory provider: what these
 ///     tests check (the sequence, the unique index, the row version, the
 ///     check constraints) exists only in a real database.
@@ -45,10 +47,4 @@ public sealed class SqlServerFixture : IAsyncLifetime
 
         return builder.ConnectionString;
     }
-}
-
-[CollectionDefinition(Name)]
-public sealed class SqlServerCollection : ICollectionFixture<SqlServerFixture>
-{
-    public const string Name = "SQL Server";
 }

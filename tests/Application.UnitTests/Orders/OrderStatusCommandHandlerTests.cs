@@ -52,8 +52,8 @@ public class OrderStatusCommandHandlerTests
         CancelOrderCommandHandler handler = CancelHandler();
 
         // Act
-        Result<OrderDto> result =
-            await handler.Handle(new CancelOrderCommand("ORD-10001"), default);
+        CancelOrderCommand command = new("ORD-10001", TestData.CustomerId);
+        Result<OrderDto> result = await handler.Handle(command, default);
 
         // Assert
         result.Value.Status.Should().Be("Cancelled");
@@ -72,12 +72,31 @@ public class OrderStatusCommandHandlerTests
         CancelOrderCommandHandler handler = CancelHandler();
 
         // Act
-        Result<OrderDto> result =
-            await handler.Handle(new CancelOrderCommand(orderId), default);
+        CancelOrderCommand command = new(orderId, TestData.CustomerId);
+        Result<OrderDto> result = await handler.Handle(command, default);
 
         // Assert
         result.Errors.Should().ContainSingle()
             .Which.Should().Be(Errors.Orders.NotFound);
+        VerifySaved(Times.Never());
+    }
+
+    [Fact]
+    [Trait("Category", "Command")]
+    public async Task Cancel_Of_Another_Customers_Order_Should_Be_Not_Found()
+    {
+        // Arrange
+        CancelOrderCommandHandler handler = CancelHandler();
+        CancelOrderCommand command = new("ORD-10001", "CUST-2002");
+
+        // Act
+        Result<OrderDto> result = await handler.Handle(command, default);
+
+        // Assert: the order and its stock are untouched.
+        result.Errors.Should().ContainSingle()
+            .Which.Should().Be(Errors.Orders.NotFound);
+        _order.Status.Should().Be(OrderStatus.Pending);
+        _product.StockQuantity.Should().Be(8);
         VerifySaved(Times.Never());
     }
 
@@ -91,8 +110,8 @@ public class OrderStatusCommandHandlerTests
         CancelOrderCommandHandler handler = CancelHandler();
 
         // Act
-        Result<OrderDto> result =
-            await handler.Handle(new CancelOrderCommand("ORD-10001"), default);
+        CancelOrderCommand command = new("ORD-10001", TestData.CustomerId);
+        Result<OrderDto> result = await handler.Handle(command, default);
 
         // Assert
         result.Errors.Should().ContainSingle().Which.Should().Be(
@@ -113,8 +132,8 @@ public class OrderStatusCommandHandlerTests
         CancelOrderCommandHandler handler = CancelHandler();
 
         // Act
-        Result<OrderDto> result =
-            await handler.Handle(new CancelOrderCommand("ORD-10001"), default);
+        CancelOrderCommand command = new("ORD-10001", TestData.CustomerId);
+        Result<OrderDto> result = await handler.Handle(command, default);
 
         // Assert
         result.Errors.Should().ContainSingle()

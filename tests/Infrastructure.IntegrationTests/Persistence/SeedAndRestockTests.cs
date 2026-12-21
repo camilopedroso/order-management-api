@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using OrderManagement.Domain.OrderAggregate;
 using OrderManagement.Infrastructure.Persistence.DataModels;
 using OrderManagement.Infrastructure.Persistence.Seed;
+using OrderManagement.Tests.Shared;
 
 namespace OrderManagement.Infrastructure.IntegrationTests.Persistence;
 

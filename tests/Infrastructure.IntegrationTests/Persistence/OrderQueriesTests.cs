@@ -2,6 +2,7 @@ using FluentAssertions;
 using OrderManagement.Application.Common.Paging;
 using OrderManagement.Application.Orders;
 using OrderManagement.Domain.OrderAggregate;
+using OrderManagement.Tests.Shared;
 
 namespace OrderManagement.Infrastructure.IntegrationTests.Persistence;
 

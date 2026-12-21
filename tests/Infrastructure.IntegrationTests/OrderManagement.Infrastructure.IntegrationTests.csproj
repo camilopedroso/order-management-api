@@ -5,6 +5,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Include="..\Shared\SqlServerFixture.cs" Link="Shared\SqlServerFixture.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
     <!-- The restock script, run by RestockScriptTests. -->
     <None Include="..\..\scripts\restock.sql" Link="restock.sql"
           CopyToOutputDirectory="PreserveNewest" />
