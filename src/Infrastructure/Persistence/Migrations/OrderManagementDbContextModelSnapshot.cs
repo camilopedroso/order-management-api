@@ -25,6 +25,30 @@ namespace OrderManagement.Infrastructure.Persistence.Migrations
             modelBuilder.HasSequence("OrderNumbers", "Sales")
                 .StartsAt(10001L);
 
+            modelBuilder.Entity("OrderManagement.Infrastructure.Messaging.Inbox.ProcessedMessage", b =>
+                {
+                    b.Property<Guid>("MessageId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Consumer")
+                        .HasMaxLength(100)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(100)");
+
+                    b.Property<DateTime>("ProcessedAt")
+                        .HasColumnType("datetime2");
+
+                    b.HasKey("MessageId", "Consumer");
+
+                    SqlServerKeyBuilderExtensions.IsClustered(b.HasKey("MessageId", "Consumer"), false);
+
+                    b.HasIndex("ProcessedAt");
+
+                    SqlServerIndexBuilderExtensions.IsClustered(b.HasIndex("ProcessedAt"));
+
+                    b.ToTable("ProcessedMessages", "Messaging");
+                });
+
             modelBuilder.Entity("OrderManagement.Infrastructure.Outbox.OutboxMessage", b =>
                 {
                     b.Property<Guid>("Id")

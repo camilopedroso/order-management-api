@@ -1,0 +1,374 @@
+using System.Text;
+using System.Text.Json;
+using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Testing;
+using OrderManagement.Application.Common.Exceptions;
+using OrderManagement.Application.Common.Interfaces.Persistence;
+using OrderManagement.Application.Common.Messaging;
+using OrderManagement.Application.Orders;
+using OrderManagement.Application.Orders.Commands.ApproveOrderPayment;
+using OrderManagement.Application.Orders.Commands.CancelOrder;
+using OrderManagement.Domain.Common.Results;
+using OrderManagement.Domain.OrderAggregate;
+using OrderManagement.Infrastructure.Messaging;
+using OrderManagement.Infrastructure.Messaging.Consumers;
+using OrderManagement.Infrastructure.Messaging.Messages;
+using OrderManagement.Infrastructure.Outbox;
+using OrderManagement.Infrastructure.Persistence;
+using OrderManagement.Tests.Shared;
+using RabbitMQ.Client;
+
+namespace OrderManagement.Infrastructure.IntegrationTests.Messaging;
+
+/// <summary>
+///     The outbox relay and the consumers against a real SQL Server and a
+///     real RabbitMQ: what reaches the broker, and what each message does
+///     to the order.
+/// </summary>
+[Collection(ContainersCollection.Name)]
+public sealed class MessagingTests(
+    SqlServerFixture sqlServer,
+    RabbitMqFixture rabbitMq) : IAsyncLifetime
+{
+    private const string ProductId = "TEST-001";
+
+    private readonly TestDatabase _database = new(sqlServer);
+
+    private string _rabbitMqConnectionString = string.Empty;
+
+    public async Task InitializeAsync()
+    {
+        await _database.CreateAsync();
+        await _database.AddProductAsync(ProductId, 50.00m, 10);
+        _rabbitMqConnectionString =
+            await rabbitMq.CreateVirtualHostConnectionStringAsync();
+    }
+
+    public async Task DisposeAsync()
+    {
+        await _database.DeleteAsync();
+    }
+
+    [Fact]
+    public async Task Relay_publishes_a_pending_message_and_marks_it()
+    {
+        // Arrange: a new order leaves an OrderCreated in the outbox.
+        OrderId orderId = await PlaceOrderAsync();
+        await using MessagingTestHost host = await CreateHostAsync();
+        string probe = await host.BindProbeQueueAsync(
+            MessagingTopology.OrdersExchange, "order.created");
+
+        // Act
+        await host.StartWorkersAsync();
+        BasicGetResult received = await host.GetAsync(probe);
+
+        // Assert: the outbox id travels as MessageId, for the inbox.
+        OutboxMessage row = await SingleOutboxRowAsync("OrderCreated");
+        received.BasicProperties.MessageId.Should().Be(row.Id.ToString());
+        received.BasicProperties.Type.Should().Be("OrderCreated");
+        string body = Encoding.UTF8.GetString(received.Body.Span);
+        using JsonDocument json = JsonDocument.Parse(body);
+        json.RootElement.GetProperty("orderId").GetString()
+            .Should().Be(orderId.ToString());
+
+        await MessagingTestHost.WaitUntilAsync(IsMarkedAsync);
+
+        async Task<bool> IsMarkedAsync()
+        {
+            OutboxMessage current = await SingleOutboxRowAsync("OrderCreated");
+            bool marked = current.ProcessedAt is not null;
+            return marked;
+        }
+    }
+
+    [Fact]
+    public async Task Relay_keeps_a_message_no_queue_would_receive()
+    {
+        // Arrange: no queue is bound to order.created.
+        await PlaceOrderAsync();
+        await using MessagingTestHost host = await CreateHostAsync();
+
+        // Act
+        await host.StartWorkersAsync();
+        await MessagingTestHost.WaitUntilAsync(HasFailedAsync);
+
+        // Assert: still pending, with the reason, and never lost.
+        OutboxMessage row = await SingleOutboxRowAsync("OrderCreated");
+        row.ProcessedAt.Should().BeNull();
+        row.LastError.Should().NotBeNullOrEmpty();
+
+        async Task<bool> HasFailedAsync()
+        {
+            OutboxMessage current = await SingleOutboxRowAsync("OrderCreated");
+            bool failed = current.Attempts > 0;
+            return failed;
+        }
+    }
+
+    [Fact]
+    public async Task PaymentApproved_confirms_the_order_once()
+    {
+        // Arrange
+        OrderId orderId = await PlaceOrderAsync();
+        await using MessagingTestHost host = await CreateHostAsync();
+        await host.StartConsumersAsync();
+        Guid messageId = Guid.CreateVersion7();
+        PaymentApprovedMessage message = new(orderId.ToString());
+        string body = MessagingTestHost.ToJson(message);
+
+        // Act: the same message twice, as an at-least-once delivery may do.
+        await PublishPaymentApprovedAsync(host, messageId, body);
+        await PublishPaymentApprovedAsync(host, messageId, body);
+        await MessagingTestHost.WaitUntilAsync(SecondIsIgnored);
+
+        // Assert
+        string status = await StatusOfAsync(orderId);
+        status.Should().Be(nameof(OrderStatus.Confirmed));
+        int confirmations = await CountOutboxRowsAsync("OrderConfirmed");
+        confirmations.Should().Be(1);
+        int processed = await CountInboxRowsAsync(messageId);
+        processed.Should().Be(1);
+
+        bool SecondIsIgnored()
+        {
+            bool ignored = HasLog(host, LogLevel.Information, "ignored");
+            return ignored;
+        }
+    }
+
+    [Fact]
+    public async Task PaymentApproved_for_a_cancelled_order_asks_for_a_refund()
+    {
+        // Arrange: the customer cancels while the payment is processed.
+        OrderId orderId = await PlaceOrderAsync();
+        await using MessagingTestHost host = await CreateHostAsync();
+        await CancelAsync(host, orderId);
+        await host.StartConsumersAsync();
+        Guid messageId = Guid.CreateVersion7();
+        PaymentApprovedMessage message = new(orderId.ToString());
+        string body = MessagingTestHost.ToJson(message);
+
+        // Act
+        await PublishPaymentApprovedAsync(host, messageId, body);
+        await MessagingTestHost.WaitUntilAsync(RefundIsLogged);
+
+        // Assert: still cancelled, and the message counts as processed.
+        string status = await StatusOfAsync(orderId);
+        status.Should().Be(nameof(OrderStatus.Cancelled));
+        int processed = await CountInboxRowsAsync(messageId);
+        processed.Should().Be(1);
+
+        bool RefundIsLogged()
+        {
+            bool logged = HasLog(
+                host, LogLevel.Warning, "the payment must be refunded");
+            return logged;
+        }
+    }
+
+    [Fact]
+    public async Task Invalid_message_goes_to_the_dead_letter_queue()
+    {
+        // Arrange
+        await using MessagingTestHost host = await CreateHostAsync();
+        await host.StartConsumersAsync();
+        Guid messageId = Guid.CreateVersion7();
+
+        // Act
+        await PublishPaymentApprovedAsync(host, messageId, "not json");
+        string deadLetterQueue = MessagingTopology.DeadLetterQueueOf(
+            PaymentApprovedConsumer.QueueName);
+        BasicGetResult dead = await host.GetAsync(deadLetterQueue);
+
+        // Assert: the same message, with the reason, and no retries used.
+        dead.BasicProperties.MessageId.Should().Be(messageId.ToString());
+        IDictionary<string, object?> headers = dead.BasicProperties.Headers!;
+        headers.Should().ContainKey(MessageConsumerHost.ErrorHeader);
+        headers[MessageConsumerHost.AttemptHeader].Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Transient_failure_is_tried_again_after_a_wait()
+    {
+        // Arrange: the first attempt meets a concurrency conflict.
+        OrderId orderId = await PlaceOrderAsync();
+        FailingOnce failingOnce = new();
+        await using MessagingTestHost host = await CreateHostAsync(
+            services => ReplaceApproveHandler(services, failingOnce));
+        await host.StartConsumersAsync();
+        Guid messageId = Guid.CreateVersion7();
+        PaymentApprovedMessage message = new(orderId.ToString());
+        string body = MessagingTestHost.ToJson(message);
+
+        // Act: about 5 seconds, the first wait.
+        await PublishPaymentApprovedAsync(host, messageId, body);
+        await MessagingTestHost.WaitUntilAsync(IsConfirmedAsync);
+
+        // Assert
+        failingOnce.Calls.Should().Be(2);
+        bool retryLogged = HasLog(
+            host, LogLevel.Warning, "failed (attempt 1 of 4)");
+        retryLogged.Should().BeTrue();
+
+        async Task<bool> IsConfirmedAsync()
+        {
+            string status = await StatusOfAsync(orderId);
+            bool confirmed = status == nameof(OrderStatus.Confirmed);
+            return confirmed;
+        }
+    }
+
+    private async Task<MessagingTestHost> CreateHostAsync(
+        Action<IServiceCollection>? replace = null)
+    {
+        string sqlConnectionString = _database.ConnectionString;
+        MessagingTestHost host = await MessagingTestHost.CreateAsync(
+            sqlConnectionString, _rabbitMqConnectionString, replace);
+        return host;
+    }
+
+    private async Task<OrderId> PlaceOrderAsync()
+    {
+        RequestedItem item = new(ProductId, 2);
+        OrderId orderId = await _database.PlaceAsync("key-1", item);
+        return orderId;
+    }
+
+    private static async Task CancelAsync(
+        MessagingTestHost host,
+        OrderId orderId)
+    {
+        await using AsyncServiceScope scope =
+            host.Services.CreateAsyncScope();
+        IRequestHandler<CancelOrderCommand, Result<OrderDto>> handler =
+            scope.ServiceProvider.GetRequiredService<
+                IRequestHandler<CancelOrderCommand, Result<OrderDto>>>();
+        CancelOrderCommand command =
+            new(orderId.ToString(), TestDatabase.CustomerId);
+
+        Result<OrderDto> result = await handler.Handle(command, default);
+        result.IsError.Should().BeFalse();
+    }
+
+    private static async Task PublishPaymentApprovedAsync(
+        MessagingTestHost host,
+        Guid messageId,
+        string body)
+    {
+        await host.PublishAsync(
+            MessagingTopology.PaymentsExchange,
+            "payment.approved",
+            messageId,
+            body);
+    }
+
+    private static bool HasLog(
+        MessagingTestHost host,
+        LogLevel level,
+        string text)
+    {
+        IReadOnlyList<FakeLogRecord> logs = host.Logs.GetSnapshot();
+        bool found = logs.Any(
+            log => log.Level == level && log.Message.Contains(text));
+        return found;
+    }
+
+    private async Task<string> StatusOfAsync(OrderId orderId)
+    {
+        await using OrderManagementDbContext context =
+            _database.CreateContext();
+        string status = await context.Orders
+            .Where(order => order.Id == orderId.Number)
+            .Select(order => order.Status)
+            .SingleAsync();
+        return status;
+    }
+
+    private async Task<OutboxMessage> SingleOutboxRowAsync(string type)
+    {
+        await using OrderManagementDbContext context =
+            _database.CreateContext();
+        OutboxMessage row = await context.OutboxMessages
+            .SingleAsync(message => message.Type == type);
+        return row;
+    }
+
+    private async Task<int> CountOutboxRowsAsync(string type)
+    {
+        await using OrderManagementDbContext context =
+            _database.CreateContext();
+        int count = await context.OutboxMessages
+            .CountAsync(message => message.Type == type);
+        return count;
+    }
+
+    private async Task<int> CountInboxRowsAsync(Guid messageId)
+    {
+        await using OrderManagementDbContext context =
+            _database.CreateContext();
+        int count = await context.ProcessedMessages
+            .CountAsync(message => message.MessageId == messageId);
+        return count;
+    }
+
+    // Registered last, so it wins over the handler AddApplication
+    // registered. Wraps the real handler, without its decorators.
+    private static void ReplaceApproveHandler(
+        IServiceCollection services,
+        FailingOnce failingOnce)
+    {
+        services.AddScoped<
+            IRequestHandler<ApproveOrderPaymentCommand, Result<OrderDto>>>(
+            Create);
+
+        IRequestHandler<ApproveOrderPaymentCommand, Result<OrderDto>> Create(
+            IServiceProvider provider)
+        {
+            ApproveOrderPaymentCommandHandler real = new(
+                provider.GetRequiredService<IOrderRepository>(),
+                provider.GetRequiredService<IUnitOfWork>());
+            FailingOnceHandler handler = new(failingOnce, real);
+            return handler;
+        }
+    }
+
+    // Counts the calls; shared by every scope of the test.
+    private sealed class FailingOnce
+    {
+        private int _calls;
+
+        public int Calls => _calls;
+
+        public int Next()
+        {
+            int calls = Interlocked.Increment(ref _calls);
+            return calls;
+        }
+    }
+
+    private sealed class FailingOnceHandler(
+        FailingOnce failingOnce,
+        ApproveOrderPaymentCommandHandler real)
+        : IRequestHandler<ApproveOrderPaymentCommand, Result<OrderDto>>
+    {
+        public async Task<Result<OrderDto>> Handle(
+            ApproveOrderPaymentCommand request,
+            CancellationToken cancellationToken)
+        {
+            int call = failingOnce.Next();
+            if (call == 1)
+            {
+                InvalidOperationException cause = new("Simulated.");
+                throw new ConcurrencyConflictException(
+                    "Another request changed the order first.", cause);
+            }
+
+            Result<OrderDto> result =
+                await real.Handle(request, cancellationToken);
+            return result;
+        }
+    }
+}

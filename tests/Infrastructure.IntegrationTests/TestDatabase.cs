@@ -23,6 +23,8 @@ internal sealed class TestDatabase(SqlServerFixture sqlServer)
 
     public TestClock Clock { get; } = new(Now);
 
+    public string ConnectionString => _connectionString;
+
     public async Task CreateAsync()
     {
         await using OrderManagementDbContext context = CreateContext();

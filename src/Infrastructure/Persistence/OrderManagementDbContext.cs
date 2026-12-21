@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using OrderManagement.Infrastructure.Messaging.Inbox;
 using OrderManagement.Infrastructure.Outbox;
 using OrderManagement.Infrastructure.Persistence.DataModels;
 
@@ -32,6 +33,9 @@ public sealed class OrderManagementDbContext(
     internal DbSet<ProductDataModel> Products => Set<ProductDataModel>();
 
     internal DbSet<OutboxMessage> OutboxMessages => Set<OutboxMessage>();
+
+    internal DbSet<ProcessedMessage> ProcessedMessages =>
+        Set<ProcessedMessage>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

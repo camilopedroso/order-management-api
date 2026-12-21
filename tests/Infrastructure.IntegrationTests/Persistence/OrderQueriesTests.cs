@@ -6,7 +6,7 @@ using OrderManagement.Tests.Shared;
 
 namespace OrderManagement.Infrastructure.IntegrationTests.Persistence;
 
-[Collection(SqlServerCollection.Name)]
+[Collection(ContainersCollection.Name)]
 public class OrderQueriesTests(SqlServerFixture sqlServer) : IAsyncLifetime
 {
     private readonly TestDatabase _database = new(sqlServer);

@@ -4,6 +4,9 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using OrderManagement.Application.Common.Interfaces.Persistence;
+using OrderManagement.Infrastructure.Messaging;
+using OrderManagement.Infrastructure.Messaging.Consumers;
+using OrderManagement.Infrastructure.Outbox;
 using OrderManagement.Infrastructure.Persistence;
 using OrderManagement.Infrastructure.Persistence.Queries;
 using OrderManagement.Infrastructure.Persistence.Repositories;
@@ -43,6 +46,8 @@ public static class DependencyInjection
 
         services.TryAddSingleton(TimeProvider.System);
 
+        AddMessaging(services);
+
         return services;
 
         void ConfigureDbContext(DbContextOptionsBuilder options)
@@ -64,6 +69,20 @@ public static class DependencyInjection
     ///     step of the deployment, reviewed before it runs, and not a side
     ///     effect of starting an instance.
     /// </remarks>
+    // RabbitMQ: the outbox relay and the consumers of the payment and
+    // warehouse messages, both running in the background of the API.
+    private static void AddMessaging(IServiceCollection services)
+    {
+        services.AddSingleton<RabbitMqConnection>();
+
+        services.AddSingleton<IMessageConsumer, PaymentApprovedConsumer>();
+        services.AddSingleton<IMessageConsumer, PaymentRejectedConsumer>();
+        services.AddSingleton<IMessageConsumer, OrderShippedConsumer>();
+
+        services.AddHostedService<OutboxPublisher>();
+        services.AddHostedService<MessageConsumerHost>();
+    }
+
     public static async Task MigrateDatabaseAsync(
         this IServiceProvider services)
     {

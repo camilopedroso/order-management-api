@@ -6,11 +6,16 @@
 #  values from earlier ones (marked "needs: <name>").
 #
 #  Start the API first. It needs a SQL Server on localhost:1433 with the
-#  password in src/Api/appsettings.Development.json; for example:
+#  password in src/Api/appsettings.Development.json, and a RabbitMQ on
+#  localhost:5672; for example:
 #    docker run -d --name order-management-sql -e ACCEPT_EULA=Y
 #      -e "MSSQL_SA_PASSWORD=OrderManagement_Dev1!" -p 1433:1433
 #      mcr.microsoft.com/mssql/server:2022-latest
+#    docker run -d --name order-management-rabbitmq -p 5672:5672
+#      -p 15672:15672 rabbitmq:4-management
 #    dotnet run --project src/Api
+#  Without RabbitMQ, the API still answers every request below; only the
+#  messages wait (see section 9).
 #  In Development, the API creates the database and its five products
 #  (PROD-001 to PROD-005, 100 units each) when it starts.
 #
@@ -374,3 +379,63 @@ two mice and a keyboard
 #   The Allow header lists the supported ones.
 DELETE {{placeOrder.response.headers.Location}}
 Authorization: Bearer {{login.response.body.accessToken}}
+
+
+###
+# =============================================================================
+#  9. Messages (RabbitMQ)
+# =============================================================================
+#
+#  9.1 Where to look
+#      The RabbitMQ management UI: http://localhost:15672, user guest,
+#      password guest (the local broker's defaults).
+#      - Tab "Exchanges": orders (where this API publishes), payments and
+#        warehouse (which this API reads).
+#      - Tab "Queues and Streams": this API's queues, orders.payment-approved,
+#        orders.payment-rejected and orders.order-shipped. Each has three
+#        wait queues (.retry.1, .retry.2, .retry.3: 5 s, 30 s and 2 min) and
+#        a dead-letter queue (.dlq).
+#
+#  9.2 The outbox: every order message waits for a queue
+#      Run 2.1. The order and its OrderCreated message are saved in one
+#      transaction, in [Messaging].[OutboxMessages], and a background
+#      worker publishes the message to the "orders" exchange.
+#      While no service has bound a queue to order.created (the payment
+#      service is not running), RabbitMQ answers NO_ROUTE. The message stays
+#      pending, with Attempts and LastError, and the API logs a warning
+#      every 5 seconds:
+#        Outbox message ... (OrderCreated) was not published, attempt 1:
+#        312 NO_ROUTE ...
+#      Nothing is lost: it is published as soon as a queue is bound to its
+#      routing key.
+#        SELECT Type, Attempts, ProcessedAt, LastError
+#        FROM [Messaging].[OutboxMessages] ORDER BY OccurredAt DESC;
+#
+#  9.3 Approving a payment by hand, as the payment service would
+#      In the management UI: tab "Exchanges", click "payments", then open
+#      "Publish message" (below "Bindings") and fill in:
+#        Routing key: payment.approved
+#        Properties:  message_id = any GUID (the left box is the name, the
+#                     right one the value), for example
+#                     3f1b8c2e-7d4a-4e5f-9a6b-1c2d3e4f5a6b
+#        Payload:     {"orderId":"ORD-10001"}
+#      Click "Publish message"; the UI shows "Message published."
+#      - Send 3.1 again: the status is "Confirmed".
+#      - Publish it again with the same message_id: nothing changes, and
+#        the API logs "Message ... was already processed by
+#        orders.payment-approved; ignored" (the inbox, in
+#        [Messaging].[ProcessedMessages]).
+#      - Publish it with a new message_id: the order cannot be confirmed
+#        twice, and the API logs a warning that "the payment must be
+#        refunded". The same happens for an order cancelled while its
+#        payment was processed.
+#      payment.rejected works the same way, with
+#        {"orderId":"ORD-10001","reason":"Card declined"}
+#      on an order still Pending: it becomes PaymentRejected, and its stock
+#      goes back.
+#
+#  9.4 A message that can never succeed: the dead-letter queue
+#      Publish as in 9.3 with the payload "not json". It goes straight to
+#      orders.payment-approved.dlq, without retries. In "Queues and
+#      Streams", open that queue, then "Get messages": the header x-error
+#      says why.

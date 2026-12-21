@@ -2,6 +2,9 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using OrderManagement.Contracts.Auth;
 using OrderManagement.Tests.Shared;
 
@@ -31,6 +34,30 @@ public sealed class ApiFactory(SqlServerFixture sqlServer)
             Infrastructure.DependencyInjection.ConnectionStringName;
         string key = $"ConnectionStrings:{name}";
         builder.UseSetting(key, _connectionString);
+
+        builder.ConfigureTestServices(RemoveMessaging);
+    }
+
+    // These tests are about HTTP: the outbox relay and the consumers run
+    // in the Infrastructure integration tests, against a real RabbitMQ.
+    // Without them, no test here waits for a broker that is not there.
+    private static void RemoveMessaging(IServiceCollection services)
+    {
+        List<ServiceDescriptor> messaging =
+            [.. services.Where(IsMessagingWorker)];
+        foreach (ServiceDescriptor descriptor in messaging)
+        {
+            services.Remove(descriptor);
+        }
+
+        static bool IsMessagingWorker(ServiceDescriptor descriptor)
+        {
+            string? assembly =
+                descriptor.ImplementationType?.Assembly.GetName().Name;
+            bool isWorker = descriptor.ServiceType == typeof(IHostedService)
+                && assembly == "OrderManagement.Infrastructure";
+            return isWorker;
+        }
     }
 
     /// <summary>A client signed in as <paramref name="customerId"/>.</summary>

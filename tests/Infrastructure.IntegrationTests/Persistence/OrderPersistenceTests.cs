@@ -10,7 +10,7 @@ using OrderManagement.Tests.Shared;
 
 namespace OrderManagement.Infrastructure.IntegrationTests.Persistence;
 
-[Collection(SqlServerCollection.Name)]
+[Collection(ContainersCollection.Name)]
 public class OrderPersistenceTests(SqlServerFixture sqlServer)
     : IAsyncLifetime
 {
