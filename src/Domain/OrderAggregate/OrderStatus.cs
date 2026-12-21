@@ -5,20 +5,24 @@ namespace OrderManagement.Domain.OrderAggregate;
 ///     the statuses; these are an assumption, documented in the README.
 /// </summary>
 /// <remarks>
-///     Pending → Confirmed → Shipped, and Cancelled from Pending or
-///     Confirmed. Shipped and Cancelled are final.
+///     Pending → Confirmed → Shipped; Cancelled from Pending or Confirmed;
+///     PaymentRejected from Pending. Shipped, Cancelled and PaymentRejected
+///     are final.
 /// </remarks>
 public enum OrderStatus
 {
-    /// <summary>Created, stock reserved, not yet processed.</summary>
+    /// <summary>Created, stock reserved, waiting for the payment.</summary>
     Pending,
 
-    /// <summary>Processed in the background after it was created.</summary>
+    /// <summary>Paid; the warehouse is preparing the shipment.</summary>
     Confirmed,
 
     /// <summary>Left the warehouse: it can no longer be cancelled.</summary>
     Shipped,
 
     /// <summary>Cancelled by the customer; its stock was given back.</summary>
-    Cancelled
+    Cancelled,
+
+    /// <summary>The payment was refused; its stock was given back.</summary>
+    PaymentRejected
 }

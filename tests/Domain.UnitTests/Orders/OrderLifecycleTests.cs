@@ -1,7 +1,9 @@
 using FluentAssertions;
 using OrderManagement.Domain.Common.DomainErrors;
+using OrderManagement.Domain.Common.Models;
 using OrderManagement.Domain.Common.Results;
 using OrderManagement.Domain.OrderAggregate;
+using OrderManagement.Domain.OrderAggregate.Events;
 using OrderManagement.Domain.ProductAggregate;
 
 namespace OrderManagement.Domain.UnitTests.Orders;
@@ -25,9 +27,81 @@ public class OrderLifecycleTests
 
     [Fact]
     [Trait("Category", "Domain")]
+    public void Confirm_Should_Raise_OrderConfirmedDomainEvent()
+    {
+        // Arrange
+        Order order = TestData.PendingOrder(TestData.Product());
+        order.ClearDomainEvents();
+
+        // Act
+        order.Confirm();
+
+        // Assert
+        IReadOnlyList<IDomainEvent> events = order.GetDomainEvents();
+        OrderConfirmedDomainEvent expected = new(order.Id.Number);
+        events.Should().ContainSingle().Which.Should().Be(expected);
+    }
+
+    [Fact]
+    [Trait("Category", "Domain")]
+    public void RejectPayment_Should_Give_The_Stock_Back()
+    {
+        // Arrange: 10 in stock, 2 reserved by the order.
+        Product product = TestData.Product(stock: 10);
+        Order order = TestData.PendingOrder(product);
+
+        // Act
+        Result<Order> result = order.RejectPayment([product]);
+
+        // Assert
+        result.IsError.Should().BeFalse();
+        order.Status.Should().Be(OrderStatus.PaymentRejected);
+        product.StockQuantity.Should().Be(10);
+    }
+
+    [Fact]
+    [Trait("Category", "Domain")]
+    public void RejectPayment_Should_Refuse_An_Order_That_Was_Cancelled()
+    {
+        // Arrange: cancelled while the payment was being processed.
+        Product product = TestData.Product(stock: 10);
+        Order order = TestData.PendingOrder(product);
+        order.Cancel([product]);
+
+        // Act
+        Result<Order> result = order.RejectPayment([product]);
+
+        // Assert: the stock went back once, with the cancel.
+        Error expected =
+            Errors.Orders.CannotRejectPayment(OrderStatus.Cancelled);
+        result.Errors.Should().ContainSingle().Which.Should().Be(expected);
+        product.StockQuantity.Should().Be(10);
+    }
+
+    [Fact]
+    [Trait("Category", "Domain")]
+    public void Cancel_Should_Refuse_An_Order_Whose_Payment_Was_Rejected()
+    {
+        // Arrange
+        Product product = TestData.Product(stock: 10);
+        Order order = TestData.PendingOrder(product);
+        order.RejectPayment([product]);
+
+        // Act
+        Result<Order> result = order.Cancel([product]);
+
+        // Assert
+        Error expected =
+            Errors.Orders.CannotBeCancelled(OrderStatus.PaymentRejected);
+        result.Errors.Should().ContainSingle().Which.Should().Be(expected);
+        product.StockQuantity.Should().Be(10);
+    }
+
+    [Fact]
+    [Trait("Category", "Domain")]
     public void Confirm_Should_Refuse_An_Order_That_Was_Cancelled()
     {
-        // Arrange: cancelled before the background processing ran.
+        // Arrange: cancelled while the payment was being processed.
         Product product = TestData.Product();
         Order order = TestData.PendingOrder(product);
         order.Cancel([product]);
@@ -96,6 +170,24 @@ public class OrderLifecycleTests
         result.IsError.Should().BeFalse();
         order.Status.Should().Be(OrderStatus.Cancelled);
         product.StockQuantity.Should().Be(10);
+    }
+
+    [Fact]
+    [Trait("Category", "Domain")]
+    public void Cancel_Should_Raise_OrderCancelledDomainEvent()
+    {
+        // Arrange
+        Product product = TestData.Product();
+        Order order = TestData.PendingOrder(product);
+        order.ClearDomainEvents();
+
+        // Act
+        order.Cancel([product]);
+
+        // Assert
+        IReadOnlyList<IDomainEvent> events = order.GetDomainEvents();
+        OrderCancelledDomainEvent expected = new(order.Id.Number);
+        events.Should().ContainSingle().Which.Should().Be(expected);
     }
 
     [Fact]

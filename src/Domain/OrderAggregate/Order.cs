@@ -144,8 +144,8 @@ public sealed class Order : AggregateRoot<OrderId>
 
         // Only recorded in the aggregate: the unit of work writes it to the
         // outbox in the same transaction as the order and the stock.
-        OrderCreatedDomainEvent domainEvent =
-            new(order.Id.Number, order.CustomerId);
+        OrderCreatedDomainEvent domainEvent = new(
+            order.Id.Number, order.CustomerId, order.TotalAmount);
         order.RaiseDomainEvent(domainEvent);
 
         return order;
@@ -179,13 +179,18 @@ public sealed class Order : AggregateRoot<OrderId>
     }
 
     /// <summary>
-    ///     Marks the order as processed. Called by the background processing
-    ///     of <see cref="OrderCreatedDomainEvent"/>.
+    ///     Marks the order as paid, raising
+    ///     <see cref="OrderConfirmedDomainEvent"/>, which tells the warehouse
+    ///     to prepare the shipment.
     /// </summary>
+    /// <remarks>
+    ///     Where it is used: when the payment service reports that the
+    ///     payment was approved.
+    /// </remarks>
     /// <returns>
     ///     The order, or <c>Order.CannotBeConfirmed</c> when it is not
     ///     <see cref="OrderStatus.Pending"/> (for example, it was cancelled
-    ///     before the processing ran).
+    ///     while the payment was being processed).
     /// </returns>
     public Result<Order> Confirm()
     {
@@ -195,6 +200,46 @@ public sealed class Order : AggregateRoot<OrderId>
         }
 
         Status = OrderStatus.Confirmed;
+
+        OrderConfirmedDomainEvent domainEvent = new(Id.Number);
+        RaiseDomainEvent(domainEvent);
+
+        return this;
+    }
+
+    /// <summary>
+    ///     Marks the payment as refused and gives the stock back: the
+    ///     compensating action of the order's saga.
+    /// </summary>
+    /// <remarks>
+    ///     Where it is used: when the payment service reports that the
+    ///     payment was refused.
+    ///     Why the products are passed in: the same as in
+    ///     <see cref="Cancel"/>; the stock goes back together with the status
+    ///     change, and only once.
+    /// </remarks>
+    /// <param name="products">
+    ///     The products of the order's items, loaded by the caller.
+    /// </param>
+    /// <returns>
+    ///     The order, or <c>Order.CannotRejectPayment</c> when it is not
+    ///     <see cref="OrderStatus.Pending"/> (for example, it was cancelled
+    ///     while the payment was being processed).
+    /// </returns>
+    /// <exception cref="InvalidOperationException">
+    ///     A product of the order is missing from
+    ///     <paramref name="products"/>: a bug of the caller.
+    /// </exception>
+    public Result<Order> RejectPayment(IReadOnlyCollection<Product> products)
+    {
+        if (Status != OrderStatus.Pending)
+        {
+            return Errors.Orders.CannotRejectPayment(Status);
+        }
+
+        ReleaseStock(products);
+        Status = OrderStatus.PaymentRejected;
+
         return this;
     }
 
@@ -202,10 +247,8 @@ public sealed class Order : AggregateRoot<OrderId>
     ///     Marks the order as shipped; from then on it cannot be cancelled.
     /// </summary>
     /// <remarks>
-    ///     Where it is used: no endpoint ships an order (the assessment has
-    ///     no such operation). It exists so that the non-cancellable state of
-    ///     the business rules can be reached, in the tests and in the seed
-    ///     data.
+    ///     Where it is used: when the warehouse service reports that the
+    ///     order left the warehouse.
     /// </remarks>
     public Result<Order> Ship()
     {
@@ -219,7 +262,9 @@ public sealed class Order : AggregateRoot<OrderId>
     }
 
     /// <summary>
-    ///     Cancels the order and gives its stock back to the products.
+    ///     Cancels the order and gives its stock back to the products,
+    ///     raising <see cref="OrderCancelledDomainEvent"/>, which tells the
+    ///     warehouse to drop a shipment it may be preparing.
     /// </summary>
     /// <remarks>
     ///     Why the products are passed in: giving the stock back is part of
@@ -231,8 +276,9 @@ public sealed class Order : AggregateRoot<OrderId>
     /// </param>
     /// <returns>
     ///     The order, or <c>Order.CannotBeCancelled</c> when it is already
-    ///     <see cref="OrderStatus.Shipped"/> or
-    ///     <see cref="OrderStatus.Cancelled"/>.
+    ///     <see cref="OrderStatus.Shipped"/>,
+    ///     <see cref="OrderStatus.Cancelled"/> or
+    ///     <see cref="OrderStatus.PaymentRejected"/>.
     /// </returns>
     /// <exception cref="InvalidOperationException">
     ///     A product of the order is missing from
@@ -248,6 +294,19 @@ public sealed class Order : AggregateRoot<OrderId>
             return Errors.Orders.CannotBeCancelled(Status);
         }
 
+        ReleaseStock(products);
+        Status = OrderStatus.Cancelled;
+
+        OrderCancelledDomainEvent domainEvent = new(Id.Number);
+        RaiseDomainEvent(domainEvent);
+
+        return this;
+    }
+
+    // Gives every item's quantity back to its product: the shared part of
+    // Cancel and RejectPayment.
+    private void ReleaseStock(IReadOnlyCollection<Product> products)
+    {
         Dictionary<string, Product> productsById = products.ToDictionary(
             product => product.Id, StringComparer.OrdinalIgnoreCase);
 
@@ -268,9 +327,6 @@ public sealed class Order : AggregateRoot<OrderId>
             Product product = productsById[item.ProductId];
             product.Release(item.Quantity);
         }
-
-        Status = OrderStatus.Cancelled;
-        return this;
     }
 
     // The first round of Place: what is wrong with the request itself,

@@ -87,6 +87,16 @@ public static partial class Errors
             return error;
         }
 
+        public static Error CannotRejectPayment(OrderStatus status)
+        {
+            Error error = Error.Conflict(
+                "Order.CannotRejectPayment",
+                $"The payment of an order in status '{status}' cannot be "
+                + "rejected.");
+
+            return error;
+        }
+
         public static Error CannotBeShipped(OrderStatus status)
         {
             Error error = Error.Conflict(

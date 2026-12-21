@@ -88,7 +88,7 @@ public class OrderPlaceTests
         // Assert
         IReadOnlyList<IDomainEvent> events = order.GetDomainEvents();
         OrderCreatedDomainEvent expected =
-            new(order.Id.Number, TestData.CustomerId);
+            new(order.Id.Number, TestData.CustomerId, 100.00m);
         events.Should().ContainSingle().Which.Should().Be(expected);
     }
 
