@@ -15,5 +15,6 @@
   <Folder Name="/tests/">
     <File Path="tests/Directory.Build.props" />
     <Project Path="tests/Architecture.Tests/OrderManagement.Architecture.Tests.csproj" />
+    <Project Path="tests/Domain.UnitTests/OrderManagement.Domain.UnitTests.csproj" />
   </Folder>
 </Solution>
