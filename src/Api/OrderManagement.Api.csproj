@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <ItemGroup>
+    <ProjectReference Include="..\Application\OrderManagement.Application.csproj" />
+    <ProjectReference Include="..\Contracts\OrderManagement.Contracts.csproj" />
+    <ProjectReference Include="..\Infrastructure\OrderManagement.Infrastructure.csproj" />
+  </ItemGroup>
+
+</Project>

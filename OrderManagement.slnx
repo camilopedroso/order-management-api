@@ -1,0 +1,19 @@
+<Solution>
+  <Folder Name="/Solution Items/">
+    <File Path=".editorconfig" />
+    <File Path="Directory.Build.props" />
+    <File Path="Directory.Packages.props" />
+    <File Path="global.json" />
+  </Folder>
+  <Folder Name="/src/">
+    <Project Path="src/Api/OrderManagement.Api.csproj" />
+    <Project Path="src/Application/OrderManagement.Application.csproj" />
+    <Project Path="src/Contracts/OrderManagement.Contracts.csproj" />
+    <Project Path="src/Domain/OrderManagement.Domain.csproj" />
+    <Project Path="src/Infrastructure/OrderManagement.Infrastructure.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <File Path="tests/Directory.Build.props" />
+    <Project Path="tests/Architecture.Tests/OrderManagement.Architecture.Tests.csproj" />
+  </Folder>
+</Solution>
