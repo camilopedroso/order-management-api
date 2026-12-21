@@ -68,3 +68,73 @@ observability) are simpler here, or left out.
 **When to revisit.** In a real product with more services and messages, a
 MassTransit license, or an alternative (Wolverine, MIT-licensed, or
 NServiceBus, commercial), pays for itself in code nobody has to write.
+
+## RabbitMQ: how messages travel between the services
+
+**Context.** Orders, Payment and Warehouse talk through messages: an order
+is created, its payment is approved or rejected, it is shipped. Each
+service has its own database, so no transaction spans two of them.
+
+**Why RabbitMQ, and not Kafka or Azure Service Bus.** All three offer what
+this project needs: durable queues, acknowledgements, retries and dead
+letters.
+
+- **RabbitMQ** runs in a container, so whoever evaluates the project starts
+  everything with one command.
+- **Kafka** is an event log, built for replaying history and for very high
+  volumes. Here it would add operational weight with nothing to gain.
+- **Azure Service Bus** would be the natural choice on Azure. Moving to it
+  later changes only the publisher and the consumers: the domain and the
+  Application know nothing about the broker.
+
+**The cost of RabbitMQ.** One more container (in production, a few more
+pods) to run and monitor. It is an acceptable price.
+
+**Topology.**
+
+- Each service that publishes has its own *topic* exchange: `orders`,
+  `payments` and `warehouse`. The routing key is the message type, for
+  example `order.created`.
+- Each consumer has its own durable queue (for example,
+  `payment.order-created`), bound only to the keys it cares about. A
+  stopped consumer delays no one else, and a new service subscribes without
+  any change to the publisher.
+
+**Publishing without losing a message (outbox).**
+
+- **Why:** saving the order and publishing the message are two operations.
+  If the API stops between them, the message is lost.
+- **How:** the message is saved in the `OutboxMessages` table, in the same
+  transaction as the order. A background worker reads the pending ones,
+  publishes them with *publisher confirms* (the broker acknowledges that it
+  stored the message), and only then sets `ProcessedAt`.
+- **What happens if it stops after publishing and before marking:** the
+  message is published again. Delivery is therefore *at least once*, and
+  every consumer must tolerate duplicates.
+
+**Consuming without processing twice (inbox).**
+
+- **How:** the consumer saves the message's `MessageId` in the
+  `ProcessedMessages` table, in the same transaction as its change to the
+  order. Only after the commit does it send the *ack* (telling the broker
+  the message can be deleted).
+- **A repeated message** is already in the inbox: the consumer sends the
+  ack and ignores it.
+
+**Failures.**
+
+- **A transient error** (the database is down, a `Concurrency.Conflict`):
+  the message goes to a wait queue with a TTL and comes back after a
+  growing delay (5 s, 30 s, 2 min). After three attempts, it goes to the
+  dead-letter queue (`.dlq`) for someone to investigate.
+- **A message that can never succeed** (invalid JSON, an order that does
+  not exist): it goes straight to the dead-letter queue, with no retries.
+
+**Contracts without a shared library.** Each service declares the records
+of the messages it publishes and consumes, as camelCase JSON. A shared
+library would couple the services' deployments and hide code that nobody
+checks when it changes.
+
+**When to revisit.** When the hand-written retries, outbox and inbox become
+a maintenance burden, a framework (MassTransit, Wolverine,
+NServiceBus) takes their place, as the entry above explains.
