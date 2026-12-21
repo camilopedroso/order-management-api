@@ -17,5 +17,6 @@
     <Project Path="tests/Application.UnitTests/OrderManagement.Application.UnitTests.csproj" />
     <Project Path="tests/Architecture.Tests/OrderManagement.Architecture.Tests.csproj" />
     <Project Path="tests/Domain.UnitTests/OrderManagement.Domain.UnitTests.csproj" />
+    <Project Path="tests/Infrastructure.IntegrationTests/OrderManagement.Infrastructure.IntegrationTests.csproj" />
   </Folder>
 </Solution>

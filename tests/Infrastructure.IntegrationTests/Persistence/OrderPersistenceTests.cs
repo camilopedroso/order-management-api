@@ -1,0 +1,173 @@
+using System.Text.Json;
+using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
+using OrderManagement.Application.Common.Exceptions;
+using OrderManagement.Application.Orders;
+using OrderManagement.Domain.OrderAggregate;
+using OrderManagement.Domain.ProductAggregate;
+using OrderManagement.Infrastructure.Outbox;
+
+namespace OrderManagement.Infrastructure.IntegrationTests.Persistence;
+
+[Collection(SqlServerCollection.Name)]
+public class OrderPersistenceTests(SqlServerFixture sqlServer)
+    : IAsyncLifetime
+{
+    private readonly TestDatabase _database = new(sqlServer);
+
+    public async Task InitializeAsync()
+    {
+        await _database.CreateAsync();
+        await _database.AddProductAsync("PROD-001", 50.00m, stock: 10);
+        await _database.AddProductAsync("PROD-002", 25.00m, stock: 5);
+    }
+
+    public Task DisposeAsync()
+    {
+        Task deleted = _database.DeleteAsync();
+        return deleted;
+    }
+
+    [Fact]
+    [Trait("Category", "Persistence")]
+    public async Task Placing_Should_Save_The_Order_Stock_And_Message()
+    {
+        // Act: the client sends PROD-002 first, in lower case.
+        OrderId id = await _database.PlaceAsync(
+            "key-1",
+            new RequestedItem("prod-002", 1),
+            new RequestedItem("PROD-001", 2));
+
+        // Assert: the order, with its lines in the order sent.
+        await using TestScope scope = _database.CreateScope();
+        OrderDto? order = await scope.Queries.GetByIdAsync(id, default);
+        order.Should().NotBeNull();
+        order!.Id.Should().Be("ORD-10001");
+        order.Status.Should().Be("Pending");
+        order.TotalAmount.Should().Be(125.00m);
+        order.CreatedAt.Should().Be(TestDatabase.Now);
+        List<string> productIds =
+            [.. order.Items.Select(item => item.ProductId)];
+        productIds.Should().Equal("PROD-002", "PROD-001");
+
+        // The stock reserved in the same transaction.
+        (await _database.StockOfAsync("PROD-001")).Should().Be(8);
+        (await _database.StockOfAsync("PROD-002")).Should().Be(4);
+
+        // The message for the payment service, waiting in the outbox.
+        OutboxMessage message =
+            await scope.Context.OutboxMessages.SingleAsync();
+        message.Type.Should().Be("OrderCreated");
+        message.ProcessedAt.Should().BeNull();
+        using JsonDocument content = JsonDocument.Parse(message.Content);
+        JsonElement root = content.RootElement;
+        root.GetProperty("orderId").GetString().Should().Be("ORD-10001");
+        root.GetProperty("customerId").GetString()
+            .Should().Be(TestDatabase.CustomerId);
+        root.GetProperty("totalAmount").GetDecimal().Should().Be(125.00m);
+    }
+
+    [Fact]
+    [Trait("Category", "Persistence")]
+    public async Task The_Ids_Should_Come_From_The_Sequence()
+    {
+        // Arrange
+        await using TestScope scope = _database.CreateScope();
+
+        // Act
+        OrderId first = await scope.IdGenerator.NextAsync(default);
+        OrderId second = await scope.IdGenerator.NextAsync(default);
+
+        // Assert
+        first.ToString().Should().Be("ORD-10001");
+        second.ToString().Should().Be("ORD-10002");
+    }
+
+    [Fact]
+    [Trait("Category", "Persistence")]
+    public async Task The_Same_Key_Twice_Should_Break_The_Unique_Index()
+    {
+        // Arrange: the first request saved its order.
+        await _database.PlaceAsync("key-1", new RequestedItem("PROD-001", 1));
+        await using TestScope twin = _database.CreateScope();
+        await twin.PlaceAsync(
+            "key-1", [new RequestedItem("PROD-002", 1)], _database.Clock);
+
+        // Act
+        Func<Task> save = () => twin.UnitOfWork.SaveChangesAsync(default);
+
+        // Assert: nothing of the second one was saved.
+        await save.Should().ThrowAsync<UniqueConstraintViolationException>();
+        (await _database.StockOfAsync("PROD-002")).Should().Be(5);
+    }
+
+    [Fact]
+    [Trait("Category", "Persistence")]
+    public async Task A_Stale_Stock_Should_Be_A_Concurrency_Conflict()
+    {
+        // Arrange: two requests read PROD-001 with 10 units, both reserve.
+        await using TestScope first = _database.CreateScope();
+        await using TestScope second = _database.CreateScope();
+        await first.PlaceAsync(
+            "key-1", [new RequestedItem("PROD-001", 2)], _database.Clock);
+        await second.PlaceAsync(
+            "key-2", [new RequestedItem("PROD-001", 3)], _database.Clock);
+        await first.UnitOfWork.SaveChangesAsync(default);
+
+        // Act: the second one saves a stock read before the first save.
+        Func<Task> save = () => second.UnitOfWork.SaveChangesAsync(default);
+
+        // Assert: refused, so the first reservation is not overwritten.
+        await save.Should().ThrowAsync<ConcurrencyConflictException>();
+        (await _database.StockOfAsync("PROD-001")).Should().Be(8);
+    }
+
+    [Fact]
+    [Trait("Category", "Persistence")]
+    public async Task A_Cancel_Should_Save_The_Status_The_Stock_And_A_Message()
+    {
+        // Arrange
+        OrderId id = await _database.PlaceAsync(
+            "key-1", new RequestedItem("PROD-001", 2));
+
+        // Act: the steps of the cancel handler, in a new request.
+        await using (TestScope scope = _database.CreateScope())
+        {
+            Order order = (await scope.Orders.GetByIdAsync(id, default))!;
+            List<string> productIds =
+                [.. order.Items.Select(item => item.ProductId)];
+            IReadOnlyList<Product> products =
+                await scope.Products.GetByIdsAsync(productIds, default);
+            order.Cancel(products);
+            await scope.UnitOfWork.SaveChangesAsync(default);
+        }
+
+        // Assert
+        await using TestScope check = _database.CreateScope();
+        OrderDto? saved = await check.Queries.GetByIdAsync(id, default);
+        saved!.Status.Should().Be("Cancelled");
+        (await _database.StockOfAsync("PROD-001")).Should().Be(10);
+        List<string> types = await check.Context.OutboxMessages
+            .OrderBy(message => message.OccurredAt)
+            .Select(message => message.Type)
+            .ToListAsync();
+        types.Should().Equal("OrderCreated", "OrderCancelled");
+    }
+
+    [Fact]
+    [Trait("Category", "Persistence")]
+    public async Task An_Order_Loaded_Twice_In_A_Request_Should_Be_One_Object()
+    {
+        // Arrange
+        OrderId id = await _database.PlaceAsync(
+            "key-1", new RequestedItem("PROD-001", 1));
+        await using TestScope scope = _database.CreateScope();
+
+        // Act
+        Order? first = await scope.Orders.GetByIdAsync(id, default);
+        Order? second = await scope.Orders.GetByIdAsync(id, default);
+
+        // Assert
+        second.Should().BeSameAs(first);
+    }
+}

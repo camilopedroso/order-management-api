@@ -1,0 +1,84 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using OrderManagement.Application.Common.Interfaces.Persistence;
+using OrderManagement.Infrastructure.Persistence;
+using OrderManagement.Infrastructure.Persistence.Queries;
+using OrderManagement.Infrastructure.Persistence.Repositories;
+
+namespace OrderManagement.Infrastructure;
+
+/// <summary>
+///     Registers the Infrastructure layer: the SQL Server database behind
+///     the Application's persistence interfaces.
+/// </summary>
+/// <remarks>
+///     Where it is called: in the API's <c>Program.cs</c>, after
+///     <c>AddApplication</c>.
+///     Why the classes are <c>internal</c>: the other layers see only the
+///     interfaces registered here (an architecture test checks it).
+/// </remarks>
+public static class DependencyInjection
+{
+    public const string ConnectionStringName = "OrderManagement";
+
+    public static IServiceCollection AddInfrastructure(
+        this IServiceCollection services,
+        IConfiguration configuration)
+    {
+        // One context per scope (request), shared by the repositories, the
+        // unit of work and the queries of that request.
+        services.AddDbContext<OrderManagementDbContext>(ConfigureDbContext);
+
+        // Shared by the repositories and the unit of work of a request.
+        services.AddScoped<AggregateChangeSet>();
+
+        services.AddScoped<IOrderRepository, OrderRepository>();
+        services.AddScoped<IProductRepository, ProductRepository>();
+        services.AddScoped<IOrderIdGenerator, OrderIdGenerator>();
+        services.AddScoped<IUnitOfWork, UnitOfWork>();
+        services.AddScoped<IOrderQueries, OrderQueries>();
+
+        services.TryAddSingleton(TimeProvider.System);
+
+        return services;
+
+        void ConfigureDbContext(DbContextOptionsBuilder options)
+        {
+            // Read here, when the first context is created, and not when
+            // AddInfrastructure runs, so the tests can set it afterwards.
+            string connectionString = GetConnectionString(configuration);
+            options.UseSqlServer(connectionString, ConfigureSqlServer);
+        }
+    }
+
+    // Retries the transient failures of SQL Server (a dropped connection,
+    // a failover). Short: with the database really down, a request should
+    // fail in seconds, not in minutes.
+    private static void ConfigureSqlServer(
+        SqlServerDbContextOptionsBuilder sqlServer)
+    {
+        TimeSpan maxRetryDelay = TimeSpan.FromSeconds(5);
+        sqlServer.EnableRetryOnFailure(
+            maxRetryCount: 3,
+            maxRetryDelay: maxRetryDelay,
+            errorNumbersToAdd: null);
+    }
+
+    private static string GetConnectionString(IConfiguration configuration)
+    {
+        string? connectionString =
+            configuration.GetConnectionString(ConnectionStringName);
+
+        // No default: each environment must give its own.
+        if (connectionString is null)
+        {
+            throw new InvalidOperationException(
+                $"The connection string '{ConnectionStringName}' is missing.");
+        }
+
+        return connectionString;
+    }
+}

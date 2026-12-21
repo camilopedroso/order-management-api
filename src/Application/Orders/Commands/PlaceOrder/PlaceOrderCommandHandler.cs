@@ -109,8 +109,19 @@ public sealed class PlaceOrderCommandHandler(
         catch (ConcurrencyConflictException)
         {
             // Another order changed the stock of one of these products
-            // after it was read. Nothing was saved; with the same key, a
-            // retry is safe.
+            // after it was read. Nothing was saved.
+            // Why look for a winner here too: the other order may be this
+            // same request, sent twice. Then this save fails on the stock's
+            // row version before it even reaches the unique index on the
+            // key.
+            Result<PlacedOrder>? winner = await FindPreviousAsync(
+                request, requestHash, cancellationToken);
+            if (winner is not null)
+            {
+                return winner;
+            }
+
+            // A different order: with the same key, a retry is safe.
             return ConcurrencyErrors.Conflict;
         }
 
