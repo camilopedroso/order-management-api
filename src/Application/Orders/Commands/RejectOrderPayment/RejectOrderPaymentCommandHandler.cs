@@ -1,0 +1,55 @@
+using OrderManagement.Application.Common.Interfaces.Persistence;
+using OrderManagement.Application.Common.Messaging;
+using OrderManagement.Domain.Common.DomainErrors;
+using OrderManagement.Domain.Common.Results;
+using OrderManagement.Domain.OrderAggregate;
+using OrderManagement.Domain.ProductAggregate;
+
+namespace OrderManagement.Application.Orders.Commands.RejectOrderPayment;
+
+/// <summary>
+///     Rejects the order's payment and gives its stock back, in one
+///     transaction.
+/// </summary>
+/// <remarks>
+///     <c>Order.CannotRejectPayment</c> means the customer cancelled first:
+///     the stock already went back with the cancel, so there is nothing
+///     left to do. A <c>ConcurrencyConflictException</c> is not caught: the
+///     message is delivered again and the command runs on fresh data.
+/// </remarks>
+public sealed class RejectOrderPaymentCommandHandler(
+    IOrderRepository orderRepository,
+    IProductRepository productRepository,
+    IUnitOfWork unitOfWork)
+    : IRequestHandler<RejectOrderPaymentCommand, Result<OrderDto>>
+{
+    public async Task<Result<OrderDto>> Handle(
+        RejectOrderPaymentCommand request,
+        CancellationToken cancellationToken)
+    {
+        Order? order = await orderRepository.GetByIdAsync(
+            request.OrderId, cancellationToken);
+
+        if (order is null)
+        {
+            return Errors.Orders.NotFound;
+        }
+
+        List<string> productIds =
+            [.. order.Items.Select(item => item.ProductId)];
+        IReadOnlyList<Product> products = await productRepository
+            .GetByIdsAsync(productIds, cancellationToken);
+
+        Result<Order> rejected = order.RejectPayment(products);
+
+        if (rejected.IsError)
+        {
+            return Result<OrderDto>.Failure(rejected.Errors);
+        }
+
+        await unitOfWork.SaveChangesAsync(cancellationToken);
+
+        OrderDto dto = OrderDto.From(order);
+        return dto;
+    }
+}
