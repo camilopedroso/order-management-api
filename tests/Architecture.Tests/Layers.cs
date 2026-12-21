@@ -22,6 +22,12 @@ internal static class Layers
     /// </summary>
     public static readonly Assembly PaymentService = Load("PaymentService");
 
+    /// <summary>
+    ///     Not a layer: the warehouse service, a separate process.
+    /// </summary>
+    public static readonly Assembly WarehouseService =
+        Load("WarehouseService");
+
     private static Assembly Load(string layer)
     {
         string name = $"OrderManagement.{layer}";

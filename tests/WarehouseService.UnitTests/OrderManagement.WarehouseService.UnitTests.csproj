@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\WarehouseService\OrderManagement.WarehouseService.csproj" />
+  </ItemGroup>
+
+</Project>

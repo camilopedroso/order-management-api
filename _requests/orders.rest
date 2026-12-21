@@ -6,8 +6,8 @@
 #  values from earlier ones (marked "needs: <name>").
 #
 #  Start the API first. In VS Code, F5 with "All services" selected starts
-#  everything: SQL Server and RabbitMQ in Docker (compose.yaml), the API
-#  and the payment service. Or, by hand:
+#  everything: SQL Server and RabbitMQ in Docker (compose.yaml), the API,
+#  the payment service and the warehouse service. Or, by hand:
 #    docker compose up -d --wait sqlserver rabbitmq
 #    dotnet run --project src/Api
 #  Without RabbitMQ, the API still answers every request below; only the
@@ -204,6 +204,10 @@ Authorization: Bearer {{login.response.body.accessToken}}
 ### 5.1 Cancels the order of 2.1 (needs: placeOrder)
 #   200, status "Cancelled". The stock of its products goes back up.
 #   Pending and Confirmed orders can be cancelled.
+#   With the payment and warehouse services running, the order of 2.1 is
+#   Confirmed within a second and Shipped 15 seconds later; once it is
+#   Shipped, this returns 409 Order.CannotBeCancelled. To see the 200,
+#   send 2.1 again and then this request within 15 seconds.
 POST {{placeOrder.response.headers.Location}}/cancel
 Authorization: Bearer {{login.response.body.accessToken}}
 

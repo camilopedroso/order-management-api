@@ -183,8 +183,8 @@ service to a repository of its own would change no code.
 
 **Running them together.** In VS Code, F5 with "All services" selected
 (`.vscode/launch.json`) starts SQL Server and RabbitMQ in Docker
-(`compose.yaml`) and both services in the debugger, with breakpoints in
-each.
+(`compose.yaml`) and the three services in the debugger, with breakpoints
+in each.
 
 **Why the payment service is simulated.** There is no real provider. What
 matters is showing its three outcomes: approved, rejected, and a provider
@@ -194,5 +194,19 @@ that is down.
 and two control endpoints, available only in Development. Layers there
 would add files without separating anything.
 
-**When to revisit.** If it became a real service, with a provider, refunds
-and chargebacks, it would get layers, like the orders service.
+**Why the warehouse service is simulated too.** There is no physical stock
+and no carrier. What matters is the preparation time: during those 15
+seconds, the customer can still cancel, and the shipment stops. It is a
+worker, with no HTTP endpoint, because nobody calls it: it only reacts to
+messages.
+
+**Confirmation and cancel through different queues.** Each message has its
+own queue, so a cancel may arrive before the confirmation of the same
+order. The warehouse records a shipment that is already cancelled, and the
+late confirmation prepares nothing. If both try to create the shipment at
+the same time, the loser goes back through the retry queue instead of
+being dropped.
+
+**When to revisit.** If either service became real (a payment provider
+with refunds and chargebacks, a warehouse with real stock and carriers), it
+would get layers, like the orders service.

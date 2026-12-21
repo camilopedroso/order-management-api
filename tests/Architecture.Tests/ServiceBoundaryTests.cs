@@ -10,7 +10,7 @@ public class ServiceBoundaryTests
 {
     [Fact]
     [Trait("Category", "Architecture")]
-    public void PaymentService_Should_Not_Depend_On_The_Orders_Service()
+    public void PaymentService_Should_Not_Depend_On_The_Other_Services()
     {
         TestResult result = Types.InAssembly(Layers.PaymentService)
             .ShouldNot()
@@ -19,11 +19,32 @@ public class ServiceBoundaryTests
                 "OrderManagement.Application",
                 "OrderManagement.Infrastructure",
                 "OrderManagement.Contracts",
-                "OrderManagement.Api")
+                "OrderManagement.Api",
+                "OrderManagement.WarehouseService")
             .GetResult();
 
         result.ShouldPass(
-            "the payment service talks to the orders service only through "
+            "the payment service talks to the other services only through "
             + "messages");
+    }
+
+    [Fact]
+    [Trait("Category", "Architecture")]
+    public void WarehouseService_Should_Not_Depend_On_The_Other_Services()
+    {
+        TestResult result = Types.InAssembly(Layers.WarehouseService)
+            .ShouldNot()
+            .HaveDependencyOnAny(
+                "OrderManagement.Domain",
+                "OrderManagement.Application",
+                "OrderManagement.Infrastructure",
+                "OrderManagement.Contracts",
+                "OrderManagement.Api",
+                "OrderManagement.PaymentService")
+            .GetResult();
+
+        result.ShouldPass(
+            "the warehouse service talks to the other services only "
+            + "through messages");
     }
 }

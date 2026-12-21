@@ -13,8 +13,8 @@
       "problemMatcher": []
     },
     {
-      // One project each, so the two builds of "All services" can run at
-      // the same time: they share no project.
+      // One project each, so the builds of "All services" can run at the
+      // same time: they share no project.
       "label": "build: orders api",
       "type": "process",
       "command": "dotnet",
@@ -28,6 +28,16 @@
       "args": [
         "build",
         "${workspaceFolder}/src/PaymentService/OrderManagement.PaymentService.csproj"
+      ],
+      "problemMatcher": "$msCompile"
+    },
+    {
+      "label": "build: warehouse service",
+      "type": "process",
+      "command": "dotnet",
+      "args": [
+        "build",
+        "${workspaceFolder}/src/WarehouseService/OrderManagement.WarehouseService.csproj"
       ],
       "problemMatcher": "$msCompile"
     }

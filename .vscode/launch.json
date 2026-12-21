@@ -1,7 +1,8 @@
 {
   // F5 with "All services" selected starts everything: SQL Server and
-  // RabbitMQ in Docker, then the orders API and the payment service in the
-  // debugger, with breakpoints in both. Stopping one stops the other.
+  // RabbitMQ in Docker, then the orders API, the payment service and the
+  // warehouse service in the debugger, with breakpoints in all three.
+  // Stopping one stops the others.
   // Each service can also be debugged alone; then the infrastructure must
   // already be up (docker compose up -d --wait sqlserver rabbitmq).
   // In Development, each service creates or updates its own database at
@@ -37,12 +38,28 @@
         "ASPNETCORE_ENVIRONMENT": "Development",
         "ASPNETCORE_URLS": "http://localhost:5081"
       }
+    },
+    {
+      // A worker, with no HTTP endpoint: no URL to set.
+      "name": "Warehouse service",
+      "type": "coreclr",
+      "request": "launch",
+      "preLaunchTask": "build: warehouse service",
+      "program": "${workspaceFolder}/src/WarehouseService/bin/Debug/net10.0/OrderManagement.WarehouseService.dll",
+      "cwd": "${workspaceFolder}/src/WarehouseService",
+      "env": {
+        "DOTNET_ENVIRONMENT": "Development"
+      }
     }
   ],
   "compounds": [
     {
       "name": "All services",
-      "configurations": ["Orders API", "Payment service"],
+      "configurations": [
+        "Orders API",
+        "Payment service",
+        "Warehouse service"
+      ],
       "preLaunchTask": "infrastructure: up",
       "stopAll": true
     }

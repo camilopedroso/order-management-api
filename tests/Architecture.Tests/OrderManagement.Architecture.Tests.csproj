@@ -11,6 +11,7 @@
     <ProjectReference Include="..\..\src\Domain\OrderManagement.Domain.csproj" />
     <ProjectReference Include="..\..\src\Infrastructure\OrderManagement.Infrastructure.csproj" />
     <ProjectReference Include="..\..\src\PaymentService\OrderManagement.PaymentService.csproj" />
+    <ProjectReference Include="..\..\src\WarehouseService\OrderManagement.WarehouseService.csproj" />
   </ItemGroup>
 
 </Project>

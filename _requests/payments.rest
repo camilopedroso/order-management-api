@@ -10,12 +10,16 @@
 #  and answers with payment.approved or payment.rejected. Its only
 #  endpoints control the simulation, and exist only in Development.
 #
-#  Start both services: in VS Code, F5 with "All services" selected starts
+#  Start the services: in VS Code, F5 with "All services" selected starts
 #  them, with SQL Server and RabbitMQ in Docker (compose.yaml). Or, by
 #  hand, each command in its own terminal:
 #    docker compose up -d --wait sqlserver rabbitmq
 #    dotnet run --project src/Api
 #    dotnet run --project src/PaymentService
+#    dotnet run --project src/WarehouseService
+#  Without the warehouse service, the confirmed orders below stay
+#  Confirmed; with it, they become Shipped 15 seconds later (see
+#  _requests/warehouse.rest).
 #  In Development, the payment service creates its own database, Payments,
 #  when it starts.
 #
@@ -135,7 +139,8 @@ Content-Type: application/json
 }
 
 ### 2.4 A moment later, the same order: "Confirmed" (needs: approvedOrder)
-#   200, status "Confirmed": the payment was approved.
+#   200, status "Confirmed": the payment was approved. (With the warehouse
+#   service running, "Shipped" 15 seconds later.)
 GET {{ordersApi}}/orders/{{approvedOrder.response.body.id}}
 Authorization: Bearer {{login.response.body.accessToken}}
 
@@ -193,7 +198,8 @@ Content-Type: application/json
 
 ### 2.6b Still "Pending" while the provider is down (needs: delayedOrder)
 #   200, status "Pending". Send 2.1 (the provider back), wait for the next
-#   attempt (at most 2 minutes), and send this again: "Confirmed".
+#   attempt (at most 2 minutes), and send this again: "Confirmed" (or
+#   "Shipped", if the warehouse service is running and 15 seconds passed).
 GET {{ordersApi}}/orders/{{delayedOrder.response.body.id}}
 Authorization: Bearer {{login.response.body.accessToken}}
 

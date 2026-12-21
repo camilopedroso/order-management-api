@@ -1,6 +1,7 @@
 # The infrastructure the services need on a developer's machine: SQL Server
 # and RabbitMQ, on the ports and with the password of the
-# appsettings.Development.json files.
+# appsettings.Development.json files. Each service creates its own database
+# in the same SQL Server: OrderManagement, Payments and Warehouse.
 #
 # Started by F5 in VS Code ("All services", in .vscode/launch.json), or by
 # hand:

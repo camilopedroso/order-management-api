@@ -1,0 +1,134 @@
+# =============================================================================
+#  Warehouse service: a guided tour
+# =============================================================================
+#  Requires the VS Code extension "REST Client" (humao.rest-client).
+#  Click "Send Request" above each request, from top to bottom: some reuse
+#  values from earlier ones (marked "needs: <name>").
+#
+#  The warehouse service has no HTTP endpoint: it reads order.confirmed and
+#  order.cancelled from RabbitMQ, prepares each confirmed order for 15
+#  seconds (Simulation:PreparationTime in its appsettings.json) and then
+#  publishes order.shipped. So every request below goes to the orders API,
+#  and shows what the warehouse did to the order.
+#
+#  Start all three services: in VS Code, F5 with "All services" selected
+#  starts them, with SQL Server and RabbitMQ in Docker (compose.yaml). Or,
+#  by hand, each command in its own terminal:
+#    docker compose up -d --wait sqlserver rabbitmq
+#    dotnet run --project src/Api
+#    dotnet run --project src/PaymentService
+#    dotnet run --project src/WarehouseService
+#  In Development, the warehouse service creates its own database,
+#  Warehouse, when it starts.
+#
+#  The idempotency keys are generated with {{$guid}}, so the file can run as
+#  many times as needed. Out of stock? Run scripts/restock.sql.
+# =============================================================================
+
+@ordersApi = http://localhost:5080/api
+
+
+### 1.1 A token for CUST-1001 (orders API, Development only)
+# @name login
+POST {{ordersApi}}/dev/token
+Content-Type: application/json
+
+{
+    "customerId": "CUST-1001"
+}
+
+
+###
+# =============================================================================
+#  2. The whole saga: from Pending to Shipped
+# =============================================================================
+
+### 2.1 Places an order (needs: login)
+#   201, status "Pending".
+# @name shippedOrder
+POST {{ordersApi}}/orders
+Authorization: Bearer {{login.response.body.accessToken}}
+Idempotency-Key: {{$guid}}
+Content-Type: application/json
+
+{
+    "customerId": "CUST-1001",
+    "items": [
+        { "productId": "PROD-001", "quantity": 1 }
+    ]
+}
+
+### 2.2 Right after: "Confirmed" (needs: shippedOrder)
+#   200, status "Confirmed": the payment was approved, and the warehouse
+#   is preparing the shipment. Send it again after 15 seconds: 2.3.
+GET {{ordersApi}}/orders/{{shippedOrder.response.body.id}}
+Authorization: Bearer {{login.response.body.accessToken}}
+
+### 2.3 Fifteen seconds later: "Shipped" (needs: shippedOrder)
+#   200, status "Shipped": the goods left, and the saga is over.
+GET {{ordersApi}}/orders/{{shippedOrder.response.body.id}}
+Authorization: Bearer {{login.response.body.accessToken}}
+
+### 2.4 Too late to cancel: 409 Order.CannotBeCancelled (needs: shippedOrder)
+#   Shipped is a final status: after it, a cancel would be a return.
+POST {{ordersApi}}/orders/{{shippedOrder.response.body.id}}/cancel
+Authorization: Bearer {{login.response.body.accessToken}}
+
+
+###
+# =============================================================================
+#  3. A cancel while the goods are being prepared
+# =============================================================================
+#  Send 3.1 and 3.2 within 15 seconds of each other.
+
+### 3.1 Places another order (needs: login)
+#   201, status "Pending"; about a second later, "Confirmed".
+# @name cancelledOrder
+POST {{ordersApi}}/orders
+Authorization: Bearer {{login.response.body.accessToken}}
+Idempotency-Key: {{$guid}}
+Content-Type: application/json
+
+{
+    "customerId": "CUST-1001",
+    "items": [
+        { "productId": "PROD-002", "quantity": 1 }
+    ]
+}
+
+### 3.2 Cancels it before it leaves (needs: cancelledOrder)
+#   200, status "Cancelled", and the stock goes back. The warehouse logs
+#   "The shipment of order ... was cancelled while being prepared", and
+#   nothing leaves.
+POST {{ordersApi}}/orders/{{cancelledOrder.response.body.id}}/cancel
+Authorization: Bearer {{login.response.body.accessToken}}
+
+### 3.3 More than 15 seconds later: still "Cancelled" (needs: cancelledOrder)
+#   200, status "Cancelled": the shipment was stopped, so no order.shipped
+#   ever arrives.
+GET {{ordersApi}}/orders/{{cancelledOrder.response.body.id}}
+Authorization: Bearer {{login.response.body.accessToken}}
+
+
+###
+# =============================================================================
+#  4. Where to look
+# =============================================================================
+#
+#  4.1 RabbitMQ (http://localhost:15672, guest / guest)
+#      - Tab "Exchanges": orders (read by this service) and warehouse
+#        (where it publishes order.shipped).
+#      - Tab "Queues and Streams": warehouse.order-confirmed and
+#        warehouse.order-cancelled, each with its wait queues (.retry.1,
+#        .retry.2, .retry.3) and its dead-letter queue (.dlq).
+#
+#  4.2 The database Warehouse (the same SQL Server, a database of its own)
+#      One row per order, with the time of each move:
+#        SELECT OrderId, Status, CreatedAt, ReadyAt, ShippedAt, CancelledAt
+#        FROM [Shipping].[Shipments] ORDER BY CreatedAt DESC;
+#      A cancelled order has a row even if it was never prepared (cancelled
+#      while Pending): if its confirmation ever arrived late, it would find
+#      the row and prepare nothing.
+#      The OrderShipped messages, published through the outbox:
+#        SELECT Type, Content, ProcessedAt
+#        FROM [Messaging].[OutboxMessages] ORDER BY OccurredAt DESC;
