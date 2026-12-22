@@ -1,0 +1,286 @@
+# Architecture
+
+How the solution is built, from the outside in: the three services, the
+layers of the orders service, and how a message travels between services
+without being lost or applied twice. The reasons behind the main choices,
+with the alternatives, are in [decisions.md](decisions.md); the tables are
+in [database.md](database.md).
+
+## The three services
+
+```mermaid
+flowchart LR
+    client([Client]) -->|"HTTP + JWT"| api
+
+    api["Orders API<br/>src/Api"]
+    payment["Payment service<br/>src/PaymentService"]
+    warehouse["Warehouse service<br/>src/WarehouseService"]
+    broker{{"RabbitMQ"}}
+
+    api <-->|messages| broker
+    payment <-->|messages| broker
+    warehouse <-->|messages| broker
+
+    api --- ordersDb[("OrderManagement")]
+    payment --- paymentsDb[("Payments")]
+    warehouse --- warehouseDb[("Warehouse")]
+```
+
+| Service | What it does | Reads | Publishes |
+|---|---|---|---|
+| Orders API | Everything the assessment asks for: places, reads and cancels orders, and keeps the products and their stock. | `payment.approved`, `payment.rejected`, `order.shipped` | `order.created`, `order.confirmed`, `order.cancelled` |
+| Payment | Charges each order, with a simulated provider. | `order.created` | `payment.approved`, `payment.rejected` |
+| Warehouse | Prepares and ships each confirmed order (simulated). | `order.confirmed`, `order.cancelled` | `order.shipped` |
+
+Each service is a process of its own, with a database of its own. They
+never call each other over HTTP and share no code: they only exchange
+messages. A service that is down delays its part of the work, and the
+others keep going. The API, for example, still accepts orders while the
+payment service is stopped; those orders stay Pending until it comes back.
+
+Payment and Warehouse are single projects, without layers, because they
+have little logic to organize. The next sections are about the orders
+service, where the business rules are.
+
+## The layers of the orders service
+
+The orders service follows Clean Architecture: the business rules are at
+the center and know nothing about the database, the web or RabbitMQ. The
+arrows are the project references: the outer layers know the inner ones,
+never the other way around.
+
+```mermaid
+flowchart TD
+    api["Api<br/>controllers, JWT, ProblemDetails, Swagger"]
+    contracts["Contracts<br/>JSON requests and responses"]
+    infrastructure["Infrastructure<br/>EF Core, outbox, RabbitMQ"]
+    application["Application<br/>use cases, validation, interfaces"]
+    domain["Domain<br/>Order, Product, business rules"]
+
+    api --> contracts
+    api --> application
+    api --> infrastructure
+    infrastructure --> application
+    application --> domain
+```
+
+| Layer | Responsibility |
+|---|---|
+| **Domain** | The rules: an order needs at least one item, its total comes from the products' prices, its stock is reserved, and only some statuses can be cancelled. References no package and no other project. |
+| **Application** | The use cases, one handler each. Declares the interfaces it needs (`IOrderRepository`, `IUnitOfWork`...) without knowing who implements them. |
+| **Infrastructure** | Implements those interfaces with EF Core and SQL Server, and runs the messaging. |
+| **Contracts** | The shape of the JSON the clients see, separate from the domain, so an internal change does not break them. |
+| **Api** | Turns HTTP into commands and queries, and their results into status codes. References Infrastructure only to register it at startup. |
+
+**What it gains.** The rules are tested without a database or a web
+server, in milliseconds. Replacing SQL Server or RabbitMQ changes only
+Infrastructure.
+
+**What keeps it that way.** The tests in `tests/Architecture.Tests` read
+the compiled assemblies and fail if a layer uses something it should not
+(EF Core in the Domain, for example), or if the payment or the warehouse
+service depends on another service.
+
+**Two models for each table.** EF Core maps plain classes
+(`OrderDataModel`), not the domain's `Order`; a mapper converts between the
+two. EF would otherwise ask the domain for public setters and empty
+constructors, and an order could then exist in an invalid state. The cost
+is the mapper: a new column has to be added to it as well.
+
+## CQRS: commands and queries apart
+
+A *command* changes something (place an order); a *query* only reads
+(list the orders). CQRS gives each kind its own path:
+
+| | Command | Query |
+|---|---|---|
+| Example | `PlaceOrderCommand` | `GetCustomerOrdersQuery` |
+| Goes through | The domain's `Order` and `Product`, with every rule | Straight from the tables to a DTO |
+| Loads | The whole order and its products, tracked by EF | Only what the answer needs, untracked |
+| Saves | Once, in one transaction | Never |
+
+Both paths go through the same pipeline before they reach the handler:
+
+```text
+Controller or message consumer
+└─ LoggingDecorator        logs the time and, on failure, the error codes
+   └─ ValidationDecorator  invalid input? returns the errors and stops
+      └─ Handler           does the work
+```
+
+A decorator is a class that wraps another one with the same interface, so
+logging and validation are written once and no handler repeats them. There
+is no MediatR: the registration in `src/Application/DependencyInjection.cs`
+finds the handlers and wraps them.
+
+Handlers return a `Result`, not exceptions, for what is expected to go
+wrong (no stock, order not found). Each error has a stable code, such as
+`Product.InsufficientStock`, and the API turns it into a status code.
+Exceptions are left for the unexpected, and become a 500 with no internal
+detail.
+
+**When CQRS is worth it.** When reading and writing have different needs.
+Here, writing has rules and concurrency, while listing needs a fast page
+from an index. In a simple CRUD, where what is saved is what is read, it
+would only add classes.
+
+**What was left out.** The two sides share one database. Separate read and
+write databases would scale the reads on their own, but the reads would
+lag behind the writes, and nothing here justifies that cost.
+
+## From request to response: placing an order
+
+What happens in `POST /api/orders`:
+
+1. The API checks the token. The customer is the token's `sub`; a different
+   `customerId` in the body is a 403.
+2. The decorators log the request and validate it.
+3. The handler looks for an order with the same `Idempotency-Key`. If the
+   request is the same, it returns that order (200); if it is not, a 422.
+4. It loads the products, and `Order.Place` checks the stock, reserves it
+   and calculates the total.
+5. One transaction saves the order, the new stock and the `OrderCreated`
+   message. All of them, or none.
+6. The API answers 201. The payment has not happened yet: the order is
+   Pending, and the saga takes over.
+
+Two requests can still collide at step 5. The database decides, and the
+loser saves nothing:
+
+- **The same request, sent twice:** the unique index on the customer and
+  the key lets only one order in, and the other request returns that same
+  order.
+- **Two orders for the same product:** the product's `rowversion` changed
+  after it was read, so the second one gets a 409 `Concurrency.Conflict`,
+  and can be sent again with the same key.
+
+## The order saga
+
+An order involves three databases, and no transaction covers all three. A
+*saga* replaces it with a sequence of local transactions: each service does
+its part, saves it, and publishes the message that starts the next one.
+
+```mermaid
+sequenceDiagram
+    actor Customer
+    participant Orders
+    participant Payment
+    participant Warehouse
+
+    Customer->>Orders: POST /api/orders
+    Note over Orders: Reserves the stock<br/>Pending
+    Orders-->>Customer: 201 Created
+    Orders-)Payment: order.created
+    Note over Payment: Charges the order
+
+    alt payment approved
+        Payment-)Orders: payment.approved
+        Note over Orders: Confirmed
+        Orders-)Warehouse: order.confirmed
+        Note over Warehouse: Prepares for 15 seconds
+        Warehouse-)Orders: order.shipped
+        Note over Orders: Shipped
+    else payment rejected
+        Payment-)Orders: payment.rejected
+        Note over Orders: Gives the stock back<br/>PaymentRejected
+    end
+```
+
+The statuses, and what moves an order from one to another:
+
+```mermaid
+stateDiagram-v2
+    [*] --> Pending: order placed
+    Pending --> Confirmed: payment approved
+    Pending --> PaymentRejected: payment rejected
+    Pending --> Cancelled: customer cancels
+    Confirmed --> Shipped: goods left
+    Confirmed --> Cancelled: customer cancels
+    Shipped --> [*]
+    PaymentRejected --> [*]
+    Cancelled --> [*]
+```
+
+- **Undoing a step.** The stock was reserved in a transaction that is
+  already committed, so it cannot be rolled back. When the payment is
+  rejected, a new transaction gives the stock back. This is called a
+  *compensation*.
+- **Nobody coordinates.** Each service reacts to the messages it cares
+  about (*choreography*). With three services and five steps, the flow is
+  still easy to follow. With many more, a central coordinator
+  (*orchestration*) would make it clearer.
+- **Messages can cross.** A customer may cancel while the payment is being
+  processed. Each change accepts only the statuses it expects, so a late
+  message never moves an order backwards: it is refused, and logged with
+  what a person should do (a refund, a return).
+- **A cancel also reaches the warehouse,** through `order.cancelled`. A
+  shipment still being prepared stops there.
+
+## Reliable messages
+
+Two things can go wrong between services: a message that never arrives, and
+one that arrives twice. The outbox handles the first, the inbox the second.
+
+```mermaid
+flowchart LR
+    subgraph sender["Service that publishes"]
+        change["Change +<br/>OutboxMessages row<br/>(one transaction)"]
+        relay["Outbox relay<br/>(every second)"]
+        change --> relay
+    end
+
+    exchange{{"Exchange"}}
+    queue[["Consumer's queue"]]
+
+    subgraph receiver["Service that consumes"]
+        handler["ProcessedMessages row<br/>+ change<br/>(one transaction)"]
+    end
+
+    relay -->|"publish, wait<br/>for the confirm"| exchange
+    exchange --> queue
+    queue --> handler
+    handler -.->|"ack after<br/>the commit"| queue
+```
+
+**Outbox: no message is lost.** Saving an order and publishing its message
+are two operations, and the service may stop between them. So the message is
+saved as a row, in the same transaction as the order. A background worker
+(the *relay*) publishes the pending rows, oldest first, and marks each one
+only after RabbitMQ confirms it stored the message.
+
+**Inbox: no message is applied twice.** If the relay stops after publishing
+and before marking, it publishes the message again. The consumer therefore
+saves the id of each message in the same transaction as the change it
+makes. When an id is already there, the message is ignored.
+
+**Retries: a failure is not the end.** What happens depends on the error:
+
+```mermaid
+flowchart LR
+    queue[["orders.payment-approved"]] --> attempt{"Handled?"}
+    attempt -->|yes| ack["Ack"]
+    attempt -->|"no: may work later"| retry[["Wait queues<br/>.retry.1: 5 s<br/>.retry.2: 30 s<br/>.retry.3: 2 min"]]
+    retry -->|"time is up"| queue
+    attempt -->|"no: can never work,<br/>or the retries ran out"| dlq[["Dead-letter queue<br/>.dlq"]]
+```
+
+- **May work later** (the database is down, two changes collided): the
+  message waits and comes back, three times at most, with a longer wait each
+  time.
+- **Can never work** (invalid JSON, an order that does not exist): it goes
+  straight to the dead-letter queue, with the error in the `x-error` header.
+  The queue keeps it until someone looks at it.
+
+## Where to find it in the code
+
+| Topic | Where |
+|---|---|
+| The business rules and the saga's overview | `src/Domain/OrderAggregate/Order.cs` |
+| Placing an order, with idempotency | `src/Application/Orders/Commands/PlaceOrder/` |
+| The decorators | `src/Application/Common/Decorators/` |
+| One transaction for the order, the stock and the message | `src/Infrastructure/Persistence/UnitOfWork.cs` |
+| The outbox relay | `src/Infrastructure/Outbox/OutboxPublisher.cs` |
+| The inbox, retries and dead letters | `src/Infrastructure/Messaging/MessageConsumerHost.cs` |
+| Exchanges and queues | `src/Infrastructure/Messaging/MessagingTopology.cs` |
+| The preparation and the shipping | `src/WarehouseService/Shipments/` |
+| The simulated payment provider | `src/PaymentService/Simulation/` |
