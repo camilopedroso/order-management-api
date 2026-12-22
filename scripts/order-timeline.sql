@@ -78,7 +78,7 @@ Timeline AS
     WHERE OrderId = @OrderId
     UNION ALL
     -- One row for each date the shipment has.
-    SELECT CAST(d.TimeUtc AS datetime2(3)), N'Warehouse', d.Step, NULL
+    SELECT CAST(d.TimeUtc AS datetime2(3)), N'Warehouse', d.Step, N''
     FROM Warehouse.Shipping.Shipments AS s
     CROSS APPLY
     (
