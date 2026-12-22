@@ -335,7 +335,8 @@ Development, and the warehouse service has none.
 | The client sends its own price. | The request has no price. The total is calculated from the products in the database. |
 | An error reveals how the system works inside. | An unexpected error is always the same 500, with an id that finds the details in the logs. An integration test checks it. |
 | SQL injection: text from the client runs as SQL. | EF Core sends the values as parameters. No SQL is built from what the client sends. |
-| A huge request holds the stock or the server. | An order has at most 100 items, with 1,000 units of each, and a page has at most 100 orders. |
+| A huge request holds the stock or the server. | An order has at most 100 items, with 1,000 units of each, and a page has at most 100 orders. Kestrel, the web server, refuses a body above 64 KB (413) before it takes up memory. |
+| The responses tell an attacker which server to study. | The orders API does not send the `Server: Kestrel` header. |
 | A password leaks through the repository. | The repository has only the passwords of the local environment. Outside Development, the API does not start without a signing key of its own (see "Configuration" in the [README](../README.md#configuration)). |
 | Someone takes control of a container. | The three services run as a user without administrator privileges, which limits the damage. |
 
@@ -351,6 +352,34 @@ Development, and the warehouse service has none.
 - **A rate limit** (see "Known limitations" in
   [decisions.md](decisions.md#known-limitations)).
 
+## Tests on the real web server
+
+ASP.NET Core integration tests usually run on the *TestServer*, which
+replaces the web server and works in memory. It is fast, and most of our API
+tests use it. But no HTTP travels through a network, and the limits of
+**Kestrel**, the web server that runs in production, are ignored. A whole
+class of problems can therefore never show up in those tests.
+
+So we also tested the API on Kestrel, and that is how we found a problem that
+the other tests could not show: a body that was too large, or malformed
+HTTP, was answered with a 500, as if the API were broken. The mistake is the
+client's. Now the answer is a 413 or a 400, with its error code, and the log
+has a warning instead of an error.
+
+`KestrelTests` keeps it that way. It starts the same API on Kestrel, on a
+real port, and checks that:
+
+| Case | Expected answer |
+|---|---|
+| A body declares a size above the limit | 413 `Request.TooLarge` |
+| A body sent in chunks, with no declared size, grows past the limit | 413 `Request.TooLarge` |
+| The HTTP of the body is malformed | 400 `Request.Invalid` |
+| The largest order allowed, with 100 items | 201: the limit does not get in the way of a real order |
+| Any response | No `Server` header |
+
+Two of these requests are invalid on purpose, and .NET's `HttpClient` only
+sends valid ones. The tests write them byte by byte, on a TCP connection.
+
 ## Where to find it in the code
 
 | Topic | Where |
@@ -362,6 +391,7 @@ Development, and the warehouse service has none.
 | Which class implements each interface | `src/Infrastructure/DependencyInjection.cs` |
 | The authentication | `src/Api/DependencyInjection.cs` |
 | The unexpected errors | `src/Api/Common/Errors/GlobalExceptionHandler.cs` |
+| The limits of the web server | `src/Api/Program.cs` |
 | The outbox relay | `src/Infrastructure/Outbox/OutboxPublisher.cs` |
 | The inbox, retries and dead letters | `src/Infrastructure/Messaging/MessageConsumerHost.cs` |
 | The dead-letter alert | `src/Infrastructure/Messaging/DeadLetterMonitor.cs` |

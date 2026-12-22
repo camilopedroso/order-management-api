@@ -182,6 +182,12 @@ dotnet test
 | `Architecture.Tests` | That no layer or service depends on something it should not | No |
 | `*.IntegrationTests` | The API, the database and the messages, for real | Yes |
 
+The API is also tested on **Kestrel**, the web server that runs in
+production. Integration tests usually replace it with an in-memory server,
+the TestServer, which hides some problems: a body that is too large, for
+example. [What these tests cover](docs/architecture.md#tests-on-the-real-web-server)
+is in the architecture document.
+
 ## What is in the repository
 
 | Folder | What it has |
@@ -201,7 +207,8 @@ dotnet test
 - [API](docs/api.md): the endpoints, with examples, status codes and every
   error code.
 - [Architecture](docs/architecture.md): the services, the layers, CQRS,
-  SOLID, security, and how no message is lost or applied twice.
+  SOLID, security, the tests on Kestrel, and how no message is lost or
+  applied twice.
 - [Database](docs/database.md): the tables, the indexes and how the data
   stays correct.
 - [Decisions](docs/decisions.md): why each choice was made, what we assumed

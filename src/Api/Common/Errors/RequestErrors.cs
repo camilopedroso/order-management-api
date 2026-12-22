@@ -32,6 +32,9 @@ internal static class RequestErrors
         "Request.UnsupportedMediaType",
         "The request's content type is not supported.");
 
+    public static Error TooLarge => Error.Failure(
+        "Request.TooLarge", "The request's body is too large.");
+
     /// <summary>
     ///     The answer to an exception nobody expected: the same text always,
     ///     so no internal detail reaches the client.
@@ -51,6 +54,7 @@ internal static class RequestErrors
             StatusCodes.Status403Forbidden => Forbidden,
             StatusCodes.Status404NotFound => NotFound,
             StatusCodes.Status405MethodNotAllowed => MethodNotAllowed,
+            StatusCodes.Status413PayloadTooLarge => TooLarge,
             StatusCodes.Status415UnsupportedMediaType => UnsupportedMediaType,
             _ => null
         };

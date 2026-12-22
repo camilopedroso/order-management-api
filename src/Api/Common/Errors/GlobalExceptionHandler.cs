@@ -14,6 +14,10 @@ namespace OrderManagement.Api.Common.Errors;
 ///     names, SQL or connection details. The client gets the code
 ///     <c>Request.Unexpected</c> and the trace id, which leads to the full
 ///     error in the logs.
+///     The exception to the rule: a <see cref="BadHttpRequestException"/> is
+///     the client's mistake, found by Kestrel while it reads the body (too
+///     large, or malformed HTTP). It becomes the 4xx it carries, and not a
+///     500. The TestServer never throws it: see <c>KestrelTests</c>.
 /// </remarks>
 internal sealed class GlobalExceptionHandler(
     IProblemDetailsService problemDetailsService,
@@ -40,19 +44,37 @@ internal sealed class GlobalExceptionHandler(
             return true;
         }
 
-        logger.LogError(
-            exception,
-            "Unhandled exception processing {Method} {Path}",
-            httpContext.Request.Method,
-            httpContext.Request.Path);
+        int statusCode;
+        Error error;
+        if (exception is BadHttpRequestException badRequest)
+        {
+            // A warning, and not an error: nothing is wrong with the API.
+            logger.LogWarning(
+                "Refused {Method} {Path} with {StatusCode}: {Reason}",
+                httpContext.Request.Method,
+                httpContext.Request.Path,
+                badRequest.StatusCode,
+                badRequest.Message);
+            statusCode = badRequest.StatusCode;
+            error = RequestErrors.ForStatusCode(statusCode)
+                ?? RequestErrors.Invalid;
+        }
+        else
+        {
+            logger.LogError(
+                exception,
+                "Unhandled exception processing {Method} {Path}",
+                httpContext.Request.Method,
+                httpContext.Request.Path);
+            statusCode = StatusCodes.Status500InternalServerError;
+            error = RequestErrors.Unexpected;
+        }
 
-        Error error = RequestErrors.Unexpected;
-        httpContext.Response.StatusCode =
-            StatusCodes.Status500InternalServerError;
+        httpContext.Response.StatusCode = statusCode;
         string[] errorCodes = [error.Code];
         ProblemDetails problem = new()
         {
-            Status = StatusCodes.Status500InternalServerError,
+            Status = statusCode,
             Title = error.Description,
             Type = error.Code
         };

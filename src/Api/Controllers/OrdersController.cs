@@ -67,6 +67,7 @@ public sealed class OrdersController : ApiControllerBase
     ///     - 409: <c>Product.InsufficientStock</c> (no retry helps), or
     ///       <c>Concurrency.Conflict</c> (retry with the same key, after
     ///       the seconds in the <c>Retry-After</c> header).
+    ///     - 413: <c>Request.TooLarge</c>, the body has more than 64 KB.
     ///     - 422: <c>Idempotency.KeyReused</c>, the key was used for
     ///       another order.
     ///
@@ -92,6 +93,8 @@ public sealed class OrdersController : ApiControllerBase
         StatusCodes.Status403Forbidden, "application/problem+json")]
     [ProducesResponseType<ProblemDetails>(
         StatusCodes.Status409Conflict, "application/problem+json")]
+    [ProducesResponseType<ProblemDetails>(
+        StatusCodes.Status413PayloadTooLarge, "application/problem+json")]
     [ProducesResponseType<ProblemDetails>(
         StatusCodes.Status422UnprocessableEntity, "application/problem+json")]
     public async Task<IActionResult> PlaceOrder(

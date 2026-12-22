@@ -18,7 +18,7 @@ start.
 
 | Endpoint | What it does | Success | Errors |
 |---|---|---|---|
-| `POST /api/orders` | Places an order | 201, or 200 for a repeated request | 400, 401, 403, 409, 422 |
+| `POST /api/orders` | Places an order | 201, or 200 for a repeated request | 400, 401, 403, 409, 413, 422 |
 | `GET /api/orders/{id}` | One order, with its items | 200 | 401, 404 |
 | `GET /api/orders?customerId=&page=&pageSize=` | A page of the customer's orders, newest first | 200 | 400, 401, 403 |
 | `POST /api/orders/{id}/cancel` | Cancels an order and gives its stock back | 200, with the order | 401, 404, 409 |
@@ -193,9 +193,13 @@ content type `application/problem+json`:
 - **`traceId`** finds the request in the logs. An unexpected error never
   shows its internal details to the client: only this id.
 
+The only errors without this body are the ones that the web server answers
+before the request reaches the API: an address that is too long (414),
+headers that are too large (431), or a request that is not valid HTTP (400).
+
 | Status | Code | When |
 |---|---|---|
-| 400 | `Request.Invalid` | The request could not be read: malformed JSON, or text in the place of a number. |
+| 400 | `Request.Invalid` | The request could not be read: malformed JSON or HTTP, or text in the place of a number. |
 | 400 | `Idempotency.InvalidKey` | The `Idempotency-Key` header is missing, or has more than 100 characters. |
 | 400 | `Order.InvalidCustomerId` | The customer id is missing or too long. |
 | 400 | `Order.NoItems` | The order has no items. |
@@ -216,6 +220,7 @@ content type `application/problem+json`:
 | 409 | `Product.InsufficientStock` | There is not enough stock. Sending the request again does not help. |
 | 409 | `Order.CannotBeCancelled` | The status of the order does not allow it. |
 | 409 | `Concurrency.Conflict` | The data changed while the request was being processed, and nothing was saved. Try again after the seconds in the `Retry-After` header (when placing an order, with the same key). |
+| 413 | `Request.TooLarge` | The body has more than 64 KB. The largest order takes about 11 KB. |
 | 415 | `Request.UnsupportedMediaType` | The `Content-Type` is not `application/json`. |
 | 422 | `Idempotency.KeyReused` | The key was already used for a different order. |
 | 500 | `Request.Unexpected` | An unexpected error. The details are only in the logs. |
