@@ -80,6 +80,46 @@ public class OrderLifecycleTests
 
     [Fact]
     [Trait("Category", "Domain")]
+    public void ExpirePayment_Should_Cancel_And_Give_The_Stock_Back()
+    {
+        // Arrange: 10 in stock, 2 reserved by the order.
+        Product product = TestData.Product(stock: 10);
+        Order order = TestData.PendingOrder(product);
+        order.ClearDomainEvents();
+
+        // Act
+        Result<Order> result = order.ExpirePayment([product]);
+
+        // Assert
+        result.IsError.Should().BeFalse();
+        order.Status.Should().Be(OrderStatus.Cancelled);
+        product.StockQuantity.Should().Be(10);
+        order.GetDomainEvents().Should().ContainSingle()
+            .Which.Should().BeOfType<OrderCancelledDomainEvent>();
+    }
+
+    [Fact]
+    [Trait("Category", "Domain")]
+    public void ExpirePayment_Should_Refuse_An_Order_Already_Paid()
+    {
+        // Arrange: the payment was approved at the last moment.
+        Product product = TestData.Product(stock: 10);
+        Order order = TestData.PendingOrder(product);
+        order.Confirm();
+
+        // Act
+        Result<Order> result = order.ExpirePayment([product]);
+
+        // Assert: still paid, and its stock still reserved.
+        Error expected =
+            Errors.Orders.CannotExpirePayment(OrderStatus.Confirmed);
+        result.Errors.Should().ContainSingle().Which.Should().Be(expected);
+        order.Status.Should().Be(OrderStatus.Confirmed);
+        product.StockQuantity.Should().Be(8);
+    }
+
+    [Fact]
+    [Trait("Category", "Domain")]
     public void Cancel_Should_Refuse_An_Order_Whose_Payment_Was_Rejected()
     {
         // Arrange

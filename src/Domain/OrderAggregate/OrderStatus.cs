@@ -22,7 +22,10 @@ public enum OrderStatus
     /// <summary>Left the warehouse: it can no longer be cancelled.</summary>
     Shipped,
 
-    /// <summary>Cancelled by the customer; its stock was given back.</summary>
+    /// <summary>
+    ///     Cancelled by the customer, or because no payment answer arrived
+    ///     in time; its stock was given back.
+    /// </summary>
     Cancelled,
 
     /// <summary>The payment was refused; its stock was given back.</summary>

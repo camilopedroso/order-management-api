@@ -68,6 +68,13 @@ internal sealed class OrderConfiguration
             })
             .IsDescending(false, true, true);
 
+        // For the payment deadline's query, "the late orders": only the
+        // Pending ones enter the index, so it stays small however many
+        // orders there are.
+        builder
+            .HasIndex(order => order.CreatedAt, "IX_Orders_Pending")
+            .HasFilter("[Status] = 'Pending'");
+
         builder.HasMany(order => order.Items)
             .WithOne()
             .HasForeignKey(item => item.OrderId)

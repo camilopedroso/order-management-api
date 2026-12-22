@@ -41,7 +41,7 @@ internal static class OutboxMessageFactory
             default:
                 {
                     // Fails loudly: a payment without an answer would leave
-                    // the order Pending forever, without a trace.
+                    // the order waiting, without a trace of why.
                     throw new NotSupportedException(
                         $"There is no message for the status "
                             + $"'{payment.Status}'.");

@@ -63,7 +63,8 @@ internal static class DependencyInjection
     }
 
     // The outbox relay, the consumers of order.confirmed and
-    // order.cancelled, and the dispatcher that ships the ready orders.
+    // order.cancelled, the monitor of their dead-letter queues, and the
+    // dispatcher that ships the ready orders.
     private static void AddMessaging(IServiceCollection services)
     {
         services.AddSingleton<RabbitMqConnection>();
@@ -73,6 +74,7 @@ internal static class DependencyInjection
 
         services.AddHostedService<OutboxPublisher>();
         services.AddHostedService<MessageConsumerHost>();
+        services.AddHostedService<DeadLetterMonitor>();
         services.AddHostedService<ShipmentDispatcher>();
     }
 

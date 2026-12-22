@@ -151,6 +151,9 @@ namespace OrderManagement.Infrastructure.Persistence.Migrations
                     b.HasIndex("CustomerId", "CreatedAt", "Id")
                         .IsDescending(false, true, true);
 
+                    b.HasIndex(new[] { "CreatedAt" }, "IX_Orders_Pending")
+                        .HasFilter("[Status] = 'Pending'");
+
                     b.ToTable("Orders", "Sales");
                 });
 

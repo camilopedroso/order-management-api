@@ -81,8 +81,8 @@ internal static class DependencyInjection
         }
     }
 
-    // The outbox relay and the consumer of order.created, both running in
-    // the background of the service.
+    // The outbox relay, the consumer of order.created and the monitor of
+    // its dead-letter queue, all running in the background of the service.
     private static void AddMessaging(IServiceCollection services)
     {
         services.AddSingleton<RabbitMqConnection>();
@@ -91,6 +91,7 @@ internal static class DependencyInjection
 
         services.AddHostedService<OutboxPublisher>();
         services.AddHostedService<MessageConsumerHost>();
+        services.AddHostedService<DeadLetterMonitor>();
     }
 
     // Without the section, every payment is approved.

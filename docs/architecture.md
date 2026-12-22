@@ -36,7 +36,8 @@ Each service is a process of its own, with a database of its own. They
 never call each other over HTTP and share no code: they only exchange
 messages. A service that is down delays its part of the work, and the
 others keep going. The API, for example, still accepts orders while the
-payment service is stopped; those orders stay Pending until it comes back.
+payment service is stopped; those orders wait as Pending, and are cancelled
+only if no answer comes within three minutes.
 
 Payment and Warehouse are single projects, without layers, because they
 have little logic to organize. The next sections are about the orders
@@ -183,6 +184,9 @@ sequenceDiagram
     else payment rejected
         Payment-)Orders: payment.rejected
         Note over Orders: Gives the stock back<br/>PaymentRejected
+    else no answer within 3 minutes
+        Note over Orders: Gives the stock back<br/>Cancelled
+        Orders-)Warehouse: order.cancelled
     end
 ```
 
@@ -193,7 +197,7 @@ stateDiagram-v2
     [*] --> Pending: order placed
     Pending --> Confirmed: payment approved
     Pending --> PaymentRejected: payment rejected
-    Pending --> Cancelled: customer cancels
+    Pending --> Cancelled: customer cancels,<br/>or no payment answer in time
     Confirmed --> Shipped: goods left
     Confirmed --> Cancelled: customer cancels
     Shipped --> [*]
@@ -205,6 +209,11 @@ stateDiagram-v2
   already committed, so it cannot be rolled back. When the payment is
   rejected, a new transaction gives the stock back. This is called a
   *compensation*.
+- **No order waits forever.** If the payment service never answers, the
+  order would hold its stock with nobody to buy it. A background worker
+  cancels the orders still Pending after `PaymentDeadline:Timeout` (three
+  minutes, in `appsettings.json`). The time is short, to be easy to see in a
+  demonstration, but longer than all the payment attempts together.
 - **Nobody coordinates.** Each service reacts to the messages it cares
   about (*choreography*). With three services and five steps, the flow is
   still easy to follow. With many more, a central coordinator
@@ -275,6 +284,10 @@ flowchart LR
 - **Can never work** (invalid JSON, an order that does not exist): it goes
   straight to the dead-letter queue, with the error in the `x-error` header.
   The queue keeps it until someone looks at it.
+- **Someone is told.** Each service checks its dead-letter queues every 10
+  seconds and, when a message arrives in one, writes a `Critical` log that
+  starts with `ALERT`. In production, the log platform would turn it into a
+  notification for whoever is on call.
 
 ## Where to find it in the code
 
@@ -286,6 +299,8 @@ flowchart LR
 | One transaction for the order, the stock and the message | `src/Infrastructure/Persistence/UnitOfWork.cs` |
 | The outbox relay | `src/Infrastructure/Outbox/OutboxPublisher.cs` |
 | The inbox, retries and dead letters | `src/Infrastructure/Messaging/MessageConsumerHost.cs` |
+| The dead-letter alert | `src/Infrastructure/Messaging/DeadLetterMonitor.cs` |
+| The payment deadline | `src/Infrastructure/PaymentDeadline/PaymentDeadlineWorker.cs` |
 | Exchanges and queues | `src/Infrastructure/Messaging/MessagingTopology.cs` |
 | The preparation and the shipping | `src/WarehouseService/Shipments/` |
 | The simulated payment provider | `src/PaymentService/Simulation/` |

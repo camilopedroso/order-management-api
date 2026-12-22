@@ -97,6 +97,16 @@ public static partial class Errors
             return error;
         }
 
+        public static Error CannotExpirePayment(OrderStatus status)
+        {
+            Error error = Error.Conflict(
+                "Order.CannotExpirePayment",
+                $"The payment of an order in status '{status}' cannot "
+                + "expire.");
+
+            return error;
+        }
+
         public static Error CannotBeShipped(OrderStatus status)
         {
             Error error = Error.Conflict(

@@ -184,7 +184,7 @@ Content-Type: application/json
 #   The payment service logs a warning for each attempt: the message waits
 #   in payment.order-created.retry.1 (5 s), then .retry.2 (30 s), then
 #   .retry.3 (2 min). After the fourth failure, it goes to
-#   payment.order-created.dlq, and the order stays Pending.
+#   payment.order-created.dlq, and the payment service logs an ALERT.
 # @name delayedOrder
 POST {{ordersApi}}/orders
 Authorization: Bearer {{login.response.body.accessToken}}
@@ -199,9 +199,15 @@ Content-Type: application/json
 }
 
 ### 2.6b Still "Pending" while the provider is down (needs: delayedOrder)
-#   200, status "Pending". Send 2.1 (the provider back), wait for the next
-#   attempt (at most 2 minutes), and send this again: "Confirmed" (or
-#   "Shipped", if the warehouse service is running and 15 seconds passed).
+#   200, status "Pending". From here, one of two endings:
+#   - Send 2.1 (the provider back), wait for the next attempt (at most 2
+#     minutes), and send this again: "Confirmed" (or "Shipped", if the
+#     warehouse service is running and 15 seconds passed).
+#   - Leave the provider down. Three minutes after the order was placed,
+#     send this again: "Cancelled". No payment answer came in time, so the
+#     API cancelled the order and gave its stock back. The time is
+#     PaymentDeadline:Timeout, in src/Api/appsettings.json. Send 2.1
+#     afterwards, so the next orders are paid.
 GET {{ordersApi}}/orders/{{delayedOrder.response.body.id}}
 Authorization: Bearer {{login.response.body.accessToken}}
 

@@ -3,8 +3,9 @@ using OrderManagement.Domain.Common.Models;
 namespace OrderManagement.Domain.OrderAggregate.Events;
 
 /// <summary>
-///     The customer cancelled an order. The warehouse service drops the
-///     shipment, if it is still preparing one.
+///     An order was cancelled, by the customer or by the payment deadline.
+///     The warehouse service drops the shipment, if it is still preparing
+///     one.
 /// </summary>
 /// <remarks>
 ///     Saga: not a step, but news that crosses the saga. The warehouse

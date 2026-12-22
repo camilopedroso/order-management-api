@@ -7,6 +7,7 @@ using OrderManagement.Application.Common.Interfaces.Persistence;
 using OrderManagement.Infrastructure.Messaging;
 using OrderManagement.Infrastructure.Messaging.Consumers;
 using OrderManagement.Infrastructure.Outbox;
+using OrderManagement.Infrastructure.PaymentDeadline;
 using OrderManagement.Infrastructure.Persistence;
 using OrderManagement.Infrastructure.Persistence.Queries;
 using OrderManagement.Infrastructure.Persistence.Repositories;
@@ -48,7 +49,19 @@ public static class DependencyInjection
 
         AddMessaging(services);
 
+        // Read when the worker is created, for the same reason as the
+        // connection string below.
+        services.AddSingleton(CreatePaymentDeadline);
+        services.AddHostedService<PaymentDeadlineWorker>();
+
         return services;
+
+        PaymentDeadlineSettings CreatePaymentDeadline(IServiceProvider _)
+        {
+            PaymentDeadlineSettings settings =
+                PaymentDeadlineSettings.Read(configuration);
+            return settings;
+        }
 
         void ConfigureDbContext(DbContextOptionsBuilder options)
         {
@@ -59,8 +72,9 @@ public static class DependencyInjection
         }
     }
 
-    // RabbitMQ: the outbox relay and the consumers of the payment and
-    // warehouse messages, both running in the background of the API.
+    // RabbitMQ: the outbox relay, the consumers of the payment and
+    // warehouse messages, and the monitor of their dead-letter queues, all
+    // running in the background of the API.
     private static void AddMessaging(IServiceCollection services)
     {
         services.AddSingleton<RabbitMqConnection>();
@@ -71,6 +85,7 @@ public static class DependencyInjection
 
         services.AddHostedService<OutboxPublisher>();
         services.AddHostedService<MessageConsumerHost>();
+        services.AddHostedService<DeadLetterMonitor>();
     }
 
     /// <summary>

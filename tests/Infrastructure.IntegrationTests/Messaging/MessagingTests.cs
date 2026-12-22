@@ -253,6 +253,73 @@ public sealed class MessagingTests(
     }
 
     [Fact]
+    public async Task Dead_letters_raise_an_alert_only_once()
+    {
+        // Arrange
+        await using MessagingTestHost host = await CreateHostAsync();
+        await host.StartConsumersAsync();
+
+        // Act: one message that can never succeed, and time for more than
+        // one check of the queue (every 10 seconds).
+        await PublishPaymentApprovedAsync(
+            host, Guid.CreateVersion7(), "not json");
+        await MessagingTestHost.WaitUntilAsync(IsAlerted);
+        await Task.Delay(TimeSpan.FromSeconds(12));
+
+        // Assert
+        FakeLogRecord alert = Alerts().Should().ContainSingle().Which;
+        alert.Message.Should().Contain(
+            "1 message(s) in orders.payment-approved.dlq");
+
+        bool IsAlerted()
+        {
+            bool alerted = Alerts().Count > 0;
+            return alerted;
+        }
+
+        List<FakeLogRecord> Alerts()
+        {
+            List<FakeLogRecord> alerts =
+            [
+                .. host.Logs.GetSnapshot()
+                    .Where(log => log.Level == LogLevel.Critical)
+            ];
+            return alerts;
+        }
+    }
+
+    [Fact]
+    public async Task Order_without_a_payment_answer_is_cancelled()
+    {
+        // Arrange: two orders past the deadline, and only one was paid.
+        OrderId unpaid = await PlaceOrderAsync();
+        RequestedItem item = new(ProductId, 3);
+        OrderId paid = await _database.PlaceAsync("key-2", item);
+        await using MessagingTestHost host = await CreateHostAsync(
+            paymentTimeout: TimeSpan.FromMinutes(3));
+        await ApproveAsync(host, paid);
+
+        // Act
+        await host.StartWorkersAsync();
+        await MessagingTestHost.WaitUntilAsync(IsCancelledAsync);
+
+        // Assert: 10 in stock, less the 3 of the paid order.
+        string paidStatus = await StatusOfAsync(paid);
+        paidStatus.Should().Be(nameof(OrderStatus.Confirmed));
+        int stock = await _database.StockOfAsync(ProductId);
+        stock.Should().Be(7);
+        int cancels = await CountOutboxRowsAsync("OrderCancelled");
+        cancels.Should().Be(1);
+
+        async Task<bool> IsCancelledAsync()
+        {
+            string status = await StatusOfAsync(unpaid);
+            bool cancelled = status == nameof(OrderStatus.Cancelled);
+            return cancelled;
+        }
+    }
+
+    [Fact]
     public async Task Transient_failure_is_tried_again_after_a_wait()
     {
         // Arrange: the first attempt meets a concurrency conflict.
@@ -284,11 +351,15 @@ public sealed class MessagingTests(
     }
 
     private async Task<MessagingTestHost> CreateHostAsync(
-        Action<IServiceCollection>? replace = null)
+        Action<IServiceCollection>? replace = null,
+        TimeSpan? paymentTimeout = null)
     {
         string sqlConnectionString = _database.ConnectionString;
         MessagingTestHost host = await MessagingTestHost.CreateAsync(
-            sqlConnectionString, _rabbitMqConnectionString, replace);
+            sqlConnectionString,
+            _rabbitMqConnectionString,
+            replace,
+            paymentTimeout);
         return host;
     }
 
@@ -310,6 +381,22 @@ public sealed class MessagingTests(
                 IRequestHandler<CancelOrderCommand, Result<OrderDto>>>();
         CancelOrderCommand command =
             new(orderId.ToString(), TestDatabase.CustomerId);
+
+        Result<OrderDto> result = await handler.Handle(command, default);
+        result.IsError.Should().BeFalse();
+    }
+
+    private static async Task ApproveAsync(
+        MessagingTestHost host,
+        OrderId orderId)
+    {
+        await using AsyncServiceScope scope =
+            host.Services.CreateAsyncScope();
+        IRequestHandler<ApproveOrderPaymentCommand, Result<OrderDto>> handler =
+            scope.ServiceProvider.GetRequiredService<
+                IRequestHandler<ApproveOrderPaymentCommand,
+                    Result<OrderDto>>>();
+        ApproveOrderPaymentCommand command = new(orderId);
 
         Result<OrderDto> result = await handler.Handle(command, default);
         result.IsError.Should().BeFalse();

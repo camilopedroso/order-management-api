@@ -437,9 +437,14 @@ Authorization: Bearer {{login.response.body.accessToken}}
 #        {"orderId":"ORD-10001","reason":"Card declined"}
 #      on an order still Pending: it becomes PaymentRejected, and its stock
 #      goes back.
+#      Do it within three minutes of placing the order: after that, an order
+#      without a payment answer is cancelled, and its stock goes back
+#      (PaymentDeadline:Timeout, in src/Api/appsettings.json).
 #
 #  9.4 A message that can never succeed: the dead-letter queue
 #      Publish as in 9.3 with the payload "not json". It goes straight to
 #      orders.payment-approved.dlq, without retries. In "Queues and
 #      Streams", open that queue, then "Get messages": the header x-error
 #      says why.
+#      Within about 10 seconds, the API logs a Critical "ALERT: 1
+#      message(s) in orders.payment-approved.dlq need attention".

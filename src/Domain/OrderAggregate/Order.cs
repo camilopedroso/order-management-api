@@ -66,6 +66,8 @@ namespace OrderManagement.Domain.OrderAggregate;
 ///         committed, because a saga cannot roll it back.
 ///         Example: <see cref="RejectPayment"/> gives back the stock that
 ///         <see cref="Place"/> reserved.
+///         With no answer at all, <see cref="ExpirePayment"/> does the same
+///         after a deadline, so no order waits forever.
 ///         Why "undo" and not "erase": other requests saw the reservation
 ///         while it lasted; the compensation reverses it, it does not hide
 ///         it.
@@ -335,6 +337,47 @@ public sealed class Order : AggregateRoot<OrderId>
     }
 
     /// <summary>
+    ///     Cancels an order whose payment got no answer in time and gives
+    ///     its stock back, raising <see cref="OrderCancelledDomainEvent"/>.
+    /// </summary>
+    /// <remarks>
+    ///     Saga: a compensation, like <see cref="RejectPayment"/>, for when
+    ///     step 2 never answers (see the class's remarks).
+    ///     Why not <see cref="Cancel"/>: that one also accepts a Confirmed
+    ///     order, because the customer may cancel it. The deadline must
+    ///     not: if the payment is approved at the last moment, the order is
+    ///     paid and goes on.
+    ///     Who decides that the time is over: the caller; the domain has no
+    ///     clock.
+    /// </remarks>
+    /// <param name="products">
+    ///     The products of the order's items, loaded by the caller.
+    /// </param>
+    /// <returns>
+    ///     The order, or <c>Order.CannotExpirePayment</c> when it is not
+    ///     <see cref="OrderStatus.Pending"/>.
+    /// </returns>
+    /// <exception cref="InvalidOperationException">
+    ///     A product of the order is missing from
+    ///     <paramref name="products"/>: a bug of the caller.
+    /// </exception>
+    public Result<Order> ExpirePayment(IReadOnlyCollection<Product> products)
+    {
+        if (Status != OrderStatus.Pending)
+        {
+            return Errors.Orders.CannotExpirePayment(Status);
+        }
+
+        ReleaseStock(products);
+        Status = OrderStatus.Cancelled;
+
+        OrderCancelledDomainEvent domainEvent = new(Id.Number);
+        RaiseDomainEvent(domainEvent);
+
+        return this;
+    }
+
+    /// <summary>
     ///     Marks the order as shipped; from then on it cannot be cancelled.
     /// </summary>
     /// <remarks>
@@ -405,7 +448,7 @@ public sealed class Order : AggregateRoot<OrderId>
     }
 
     // Gives every item's quantity back to its product: the shared part of
-    // Cancel and RejectPayment.
+    // Cancel, RejectPayment and ExpirePayment.
     private void ReleaseStock(IReadOnlyCollection<Product> products)
     {
         Dictionary<string, Product> productsById = products.ToDictionary(

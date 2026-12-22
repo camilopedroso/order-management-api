@@ -5,6 +5,7 @@ using OrderManagement.Application.Common.Interfaces.Persistence;
 using OrderManagement.Application.Orders;
 using OrderManagement.Application.Orders.Commands.ApproveOrderPayment;
 using OrderManagement.Application.Orders.Commands.CancelOrder;
+using OrderManagement.Application.Orders.Commands.ExpireOrderPayment;
 using OrderManagement.Application.Orders.Commands.RejectOrderPayment;
 using OrderManagement.Application.Orders.Commands.ShipOrder;
 using OrderManagement.Domain.Common.DomainErrors;
@@ -16,8 +17,8 @@ namespace OrderManagement.Application.UnitTests.Orders;
 
 /// <summary>
 ///     The commands that move an existing order through its life cycle:
-///     cancel (from the API) and approve, reject and ship (from the saga's
-///     messages).
+///     cancel (from the API), approve, reject and ship (from the saga's
+///     messages) and expire (from the payment deadline).
 /// </summary>
 public class OrderStatusCommandHandlerTests
 {
@@ -198,6 +199,41 @@ public class OrderStatusCommandHandlerTests
 
     [Fact]
     [Trait("Category", "Command")]
+    public async Task Expire_Should_Cancel_Give_The_Stock_Back_And_Save()
+    {
+        // Arrange
+        ExpireOrderPaymentCommandHandler handler = ExpireHandler();
+        ExpireOrderPaymentCommand command = new(TestData.OrderId);
+
+        // Act
+        Result<OrderDto> result = await handler.Handle(command, default);
+
+        // Assert
+        result.Value.Status.Should().Be("Cancelled");
+        _product.StockQuantity.Should().Be(10);
+        VerifySaved(Times.Once());
+    }
+
+    [Fact]
+    [Trait("Category", "Command")]
+    public async Task Expire_Of_A_Paid_Order_Should_Change_Nothing()
+    {
+        // Arrange: the payment was approved at the last moment.
+        _order.Confirm();
+        ExpireOrderPaymentCommandHandler handler = ExpireHandler();
+        ExpireOrderPaymentCommand command = new(TestData.OrderId);
+
+        // Act
+        Result<OrderDto> result = await handler.Handle(command, default);
+
+        // Assert
+        result.Errors.Should().ContainSingle().Which.Should().Be(
+            Errors.Orders.CannotExpirePayment(OrderStatus.Confirmed));
+        VerifySaved(Times.Never());
+    }
+
+    [Fact]
+    [Trait("Category", "Command")]
     public async Task Ship_Should_Ship_A_Confirmed_Order_And_Save()
     {
         // Arrange
@@ -230,6 +266,16 @@ public class OrderStatusCommandHandlerTests
         result.Errors.Should().ContainSingle()
             .Which.Should().Be(Errors.Orders.NotFound);
         VerifySaved(Times.Never());
+    }
+
+    private ExpireOrderPaymentCommandHandler ExpireHandler()
+    {
+        ExpireOrderPaymentCommandHandler handler = new(
+            _orderRepository.Object,
+            _productRepository.Object,
+            _unitOfWork.Object);
+
+        return handler;
     }
 
     private CancelOrderCommandHandler CancelHandler()

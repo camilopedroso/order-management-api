@@ -133,6 +133,7 @@ Besides the primary keys, each index exists for a specific query or rule:
 |---|---|---|
 | `Orders` | `CustomerId, IdempotencyKey` (unique) | Stops a duplicate order, even when two identical requests arrive at the same instant. |
 | `Orders` | `CustomerId, CreatedAt DESC, Id DESC` | `GET /api/orders?customerId=`: a customer's orders are already in the order of the page. `Id` breaks ties, so no order shows on two pages. |
+| `Orders` | `CreatedAt`, only where `Status = 'Pending'` | Finds the orders whose payment got no answer in time. |
 | `OrderItems` | `OrderId, ProductId` (unique) | A product appears once per order. |
 | `OrderItems` | `ProductId` | Supports the foreign key to `Products`. |
 | `Payments` | `OrderId` (unique) | One payment per order. |
@@ -141,9 +142,10 @@ Besides the primary keys, each index exists for a specific query or rule:
 | `OutboxMessages` | `OccurredAt`, only where `ProcessedAt IS NULL` | Finds the pending messages, oldest first. |
 | `OutboxMessages` | `OrderId, OccurredAt`, only where `ProcessedAt IS NULL` | Tells whether an order has an earlier message still pending, which must be published first. |
 
-**Filtered indexes.** The last three contain only the rows still waiting for
-something. Those queries run every second, and their indexes stay small
-however many orders were already shipped or messages published.
+**Filtered indexes.** The indexes with an "only where" contain just the rows
+still waiting for something. Their queries run every few seconds, all day
+long, and the indexes stay small however many orders were already shipped or
+messages published.
 
 **Clustered by time.** SQL Server stores a table in the order of its
 clustered index, and a GUID would insert each new row somewhere in the

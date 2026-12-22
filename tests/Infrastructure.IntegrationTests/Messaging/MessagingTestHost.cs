@@ -6,6 +6,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Testing;
 using OrderManagement.Application;
 using OrderManagement.Infrastructure.Messaging;
+using OrderManagement.Infrastructure.PaymentDeadline;
 using RabbitMQ.Client;
 
 namespace OrderManagement.Infrastructure.IntegrationTests.Messaging;
@@ -17,6 +18,10 @@ namespace OrderManagement.Infrastructure.IntegrationTests.Messaging;
 internal sealed class MessagingTestHost : IAsyncDisposable
 {
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(30);
+
+    // The orders of the tests have a fixed date, in the past. Without a
+    // long deadline, every one of them would be late, and cancelled.
+    private static readonly TimeSpan NoDeadline = TimeSpan.FromDays(36500);
 
     private readonly ServiceProvider _provider;
 
@@ -41,19 +46,23 @@ internal sealed class MessagingTestHost : IAsyncDisposable
     /// <summary>
     ///     Builds the container. <paramref name="replace"/> runs last, so a
     ///     test can replace a service. The workers start only with
-    ///     <see cref="StartWorkersAsync"/>.
+    ///     <see cref="StartWorkersAsync"/>. No order expires, unless the
+    ///     test gives a <paramref name="paymentTimeout"/>.
     /// </summary>
     public static async Task<MessagingTestHost> CreateAsync(
         string sqlConnectionString,
         string rabbitMqConnectionString,
-        Action<IServiceCollection>? replace = null)
+        Action<IServiceCollection>? replace = null,
+        TimeSpan? paymentTimeout = null)
     {
+        TimeSpan timeout = paymentTimeout ?? NoDeadline;
         Dictionary<string, string?> settings = new()
         {
             [$"ConnectionStrings:{DependencyInjection.ConnectionStringName}"] =
                 sqlConnectionString,
             [$"ConnectionStrings:{RabbitMqConnection.ConnectionStringName}"] =
-                rabbitMqConnectionString
+                rabbitMqConnectionString,
+            [PaymentDeadlineSettings.TimeoutKey] = timeout.ToString()
         };
         IConfiguration configuration = new ConfigurationBuilder()
             .AddInMemoryCollection(settings)

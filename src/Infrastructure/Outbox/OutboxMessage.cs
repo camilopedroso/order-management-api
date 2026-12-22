@@ -8,9 +8,9 @@ namespace OrderManagement.Infrastructure.Outbox;
 ///     What the outbox pattern is: the message is saved in the same
 ///     transaction as the change that caused it, in the same database.
 ///     Why: saving the order and then publishing to RabbitMQ are two steps;
-///     a crash between them would lose the message, and the saga would stop
-///     with the order Pending forever. With the outbox, the message exists
-///     if, and only if, the change was committed.
+///     a crash between them would lose the message, and the saga would
+///     stop: the payment service would never hear of the order. With the
+///     outbox, the message exists if, and only if, the change was committed.
 ///     Who publishes it: a background service (the relay) that reads the
 ///     pending rows, publishes them and marks them as processed. A crash
 ///     after the publish and before the mark publishes it again, so the
