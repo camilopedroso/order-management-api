@@ -84,9 +84,11 @@ service depends on another service.
 
 **Two models for each table.** EF Core maps plain classes
 (`OrderDataModel`), not the domain's `Order`; a mapper converts between the
-two. EF would otherwise ask the domain for public setters and empty
-constructors, and an order could then exist in an invalid state. The cost
-is the mapper: a new column has to be added to it as well.
+two. EF Core could map `Order` directly, with private setters and
+constructors, and that would be simpler. Kept apart, each model changes
+without dragging the other along: the idempotency key and the row version,
+for example, exist only in the database model. The cost is the mapper: a
+new column has to be added to it as well.
 
 ## CQRS: commands and queries apart
 
