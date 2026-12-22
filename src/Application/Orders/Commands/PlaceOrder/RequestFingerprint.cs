@@ -24,8 +24,8 @@ public static class RequestFingerprint
     public static string Compute(PlaceOrderCommand command)
     {
         string customerId = command.CustomerId.Trim();
-        List<CanonicalItem> items = [.. command.Items.Select(ToCanonical)];
-        CanonicalRequest canonical = new(customerId, items);
+        List<CanonicalItem> orderItems = [.. command.Items.Select(ToCanonical)];
+        CanonicalRequest canonical = new(customerId, orderItems);
 
         // JSON, and not values glued with separators: a product id may hold
         // any character, and JSON escapes them, so two different requests
@@ -37,10 +37,10 @@ public static class RequestFingerprint
         return fingerprint;
     }
 
-    private static CanonicalItem ToCanonical(PlaceOrderItem item)
+    private static CanonicalItem ToCanonical(PlaceOrderItem orderItem)
     {
-        string productId = item.ProductId.Trim().ToUpperInvariant();
-        CanonicalItem canonical = new(productId, item.Quantity);
+        string productId = orderItem.ProductId.Trim().ToUpperInvariant();
+        CanonicalItem canonical = new(productId, orderItem.Quantity);
 
         return canonical;
     }

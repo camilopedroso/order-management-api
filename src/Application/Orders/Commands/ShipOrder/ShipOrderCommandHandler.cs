@@ -32,11 +32,11 @@ public sealed class ShipOrderCommandHandler(
             return Errors.Orders.NotFound;
         }
 
-        Result<Order> shipped = order.Ship();
+        Result<Order> orderResult = order.Ship();
 
-        if (shipped.IsError)
+        if (orderResult.IsError)
         {
-            return Result<OrderDto>.Failure(shipped.Errors);
+            return Result<OrderDto>.Failure(orderResult.Errors);
         }
 
         await unitOfWork.SaveChangesAsync(cancellationToken);

@@ -48,15 +48,15 @@ public sealed class CancelOrderCommandHandler(
         }
 
         List<string> productIds =
-            [.. order!.Items.Select(item => item.ProductId)];
+            [.. order!.Items.Select(orderItem => orderItem.ProductId)];
         IReadOnlyList<Product> products = await productRepository
             .GetByIdsAsync(productIds, cancellationToken);
 
-        Result<Order> cancelled = order!.Cancel(products);
+        Result<Order> orderResult = order!.Cancel(products);
 
-        if (cancelled.IsError)
+        if (orderResult.IsError)
         {
-            return Result<OrderDto>.Failure(cancelled.Errors);
+            return Result<OrderDto>.Failure(orderResult.Errors);
         }
 
         try

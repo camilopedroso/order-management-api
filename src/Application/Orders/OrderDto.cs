@@ -23,7 +23,8 @@ public sealed record OrderDto(
 {
     public static OrderDto From(Order order)
     {
-        List<OrderItemDto> items = [.. order.Items.Select(OrderItemDto.From)];
+        List<OrderItemDto> orderItems =
+            [.. order.Items.Select(OrderItemDto.From)];
         string id = order.Id.ToString();
         string status = order.Status.ToString();
 
@@ -33,7 +34,7 @@ public sealed record OrderDto(
             status,
             order.TotalAmount,
             order.CreatedAt,
-            items);
+            orderItems);
 
         return dto;
     }
@@ -46,10 +47,13 @@ public sealed record OrderItemDto(
     decimal UnitPrice,
     decimal Subtotal)
 {
-    public static OrderItemDto From(OrderItem item)
+    public static OrderItemDto From(OrderItem orderItem)
     {
         OrderItemDto dto = new(
-            item.ProductId, item.Quantity, item.UnitPrice, item.Subtotal);
+            orderItem.ProductId,
+            orderItem.Quantity,
+            orderItem.UnitPrice,
+            orderItem.Subtotal);
 
         return dto;
     }

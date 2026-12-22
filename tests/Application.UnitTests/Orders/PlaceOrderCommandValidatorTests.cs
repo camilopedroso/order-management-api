@@ -45,14 +45,14 @@ public class PlaceOrderCommandValidatorTests
     public void Item_Errors_Should_Use_The_Domain_Codes_And_Fields()
     {
         // Arrange
-        List<PlaceOrderItem> items =
+        List<PlaceOrderItem> orderItems =
         [
             new("", 1),
             new("PROD-002", 0),
             new("PROD-003", PlaceOrderCommand.MaxQuantityPerItem + 1)
         ];
         PlaceOrderCommand command =
-            TestData.PlaceOrderCommand() with { Items = items };
+            TestData.PlaceOrderCommand() with { Items = orderItems };
 
         // Act
         ValidationResult result = _validator.Validate(command);
@@ -92,13 +92,13 @@ public class PlaceOrderCommandValidatorTests
     public void An_Order_With_Too_Many_Items_Should_Fail()
     {
         // Arrange
-        List<PlaceOrderItem> items =
+        List<PlaceOrderItem> orderItems =
         [
             .. Enumerable.Range(1, PlaceOrderCommand.MaxItems + 1)
                 .Select(number => new PlaceOrderItem($"PROD-{number}", 1))
         ];
         PlaceOrderCommand command =
-            TestData.PlaceOrderCommand() with { Items = items };
+            TestData.PlaceOrderCommand() with { Items = orderItems };
 
         // Act
         ValidationResult result = _validator.Validate(command);

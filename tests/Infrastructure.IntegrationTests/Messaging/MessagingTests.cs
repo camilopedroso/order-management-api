@@ -293,8 +293,8 @@ public sealed class MessagingTests(
     {
         // Arrange: two orders past the deadline, and only one was paid.
         OrderId unpaid = await PlaceOrderAsync();
-        RequestedItem item = new(ProductId, 3);
-        OrderId paid = await _database.PlaceAsync("key-2", item);
+        RequestedItem orderItem = new(ProductId, 3);
+        OrderId paid = await _database.PlaceAsync("key-2", orderItem);
         await using MessagingTestHost host = await CreateHostAsync(
             paymentTimeout: TimeSpan.FromMinutes(3));
         await ApproveAsync(host, paid);
@@ -365,8 +365,8 @@ public sealed class MessagingTests(
 
     private async Task<OrderId> PlaceOrderAsync()
     {
-        RequestedItem item = new(ProductId, 2);
-        OrderId orderId = await _database.PlaceAsync("key-1", item);
+        RequestedItem orderItem = new(ProductId, 2);
+        OrderId orderId = await _database.PlaceAsync("key-1", orderItem);
         return orderId;
     }
 

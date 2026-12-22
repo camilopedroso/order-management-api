@@ -77,7 +77,7 @@ internal sealed class OrderConfiguration
 
         builder.HasMany(order => order.Items)
             .WithOne()
-            .HasForeignKey(item => item.OrderId)
+            .HasForeignKey(orderItem => orderItem.OrderId)
             .OnDelete(DeleteBehavior.Cascade);
     }
 }

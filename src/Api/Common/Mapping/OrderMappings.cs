@@ -18,7 +18,7 @@ internal static class OrderMappings
 {
     public static OrderResponse ToResponse(this OrderDto order)
     {
-        List<OrderItemResponse> items =
+        List<OrderItemResponse> orderItems =
             [.. order.Items.Select(ToResponse)];
         DateTime createdAt = order.CreatedAt.UtcDateTime;
 
@@ -28,7 +28,7 @@ internal static class OrderMappings
             order.Status,
             order.TotalAmount,
             createdAt,
-            items);
+            orderItems);
         return response;
     }
 
@@ -58,10 +58,13 @@ internal static class OrderMappings
         return response;
     }
 
-    private static OrderItemResponse ToResponse(OrderItemDto item)
+    private static OrderItemResponse ToResponse(OrderItemDto orderItem)
     {
         OrderItemResponse response = new(
-            item.ProductId, item.Quantity, item.UnitPrice, item.Subtotal);
+            orderItem.ProductId,
+            orderItem.Quantity,
+            orderItem.UnitPrice,
+            orderItem.Subtotal);
         return response;
     }
 

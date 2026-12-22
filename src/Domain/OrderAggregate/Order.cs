@@ -101,14 +101,14 @@ public sealed class Order : AggregateRoot<OrderId>
         string customerId,
         OrderStatus status,
         DateTimeOffset createdAt,
-        IReadOnlyList<OrderItem> items)
+        IReadOnlyList<OrderItem> orderItems)
         : base(id)
     {
         CustomerId = customerId;
         Status = status;
         CreatedAt = createdAt;
-        Items = [.. items];
-        TotalAmount = CalculateTotal(items);
+        Items = [.. orderItems];
+        TotalAmount = CalculateTotal(orderItems);
     }
 
     /// <summary>
@@ -204,24 +204,24 @@ public sealed class Order : AggregateRoot<OrderId>
         }
 
         // From here on nothing can fail: every check has been done.
-        List<OrderItem> items = [];
+        List<OrderItem> orderItems = [];
 
-        foreach (ProductQuantity line in quantities)
+        foreach (ProductQuantity orderLine in quantities)
         {
             // CheckStock made sure the sum fits the stock, so it fits an int.
-            int quantity = (int)line.Quantity;
-            line.Product.Reserve(quantity);
+            int quantity = (int)orderLine.Quantity;
+            orderLine.Product.Reserve(quantity);
 
             // product.Id, not the requested id: the id as the catalog writes
             // it, whatever case the client used.
-            OrderItem item = OrderItem.Create(
-                line.Product.Id, quantity, line.Product.Price);
-            items.Add(item);
+            OrderItem orderItem = OrderItem.Create(
+                orderLine.Product.Id, quantity, orderLine.Product.Price);
+            orderItems.Add(orderItem);
         }
 
         string trimmedCustomerId = customerId.Trim();
         Order order = new(
-            id, trimmedCustomerId, OrderStatus.Pending, createdAt, items);
+            id, trimmedCustomerId, OrderStatus.Pending, createdAt, orderItems);
 
         // Only recorded in the aggregate: the unit of work writes it to the
         // outbox in the same transaction as the order and the stock.
@@ -249,13 +249,13 @@ public sealed class Order : AggregateRoot<OrderId>
         string customerId,
         OrderStatus status,
         DateTimeOffset createdAt,
-        IReadOnlyList<OrderItem> items)
+        IReadOnlyList<OrderItem> orderItems)
     {
         ArgumentNullException.ThrowIfNull(id);
         ArgumentException.ThrowIfNullOrWhiteSpace(customerId);
-        ArgumentOutOfRangeException.ThrowIfZero(items.Count);
+        ArgumentOutOfRangeException.ThrowIfZero(orderItems.Count);
 
-        Order order = new(id, customerId, status, createdAt, items);
+        Order order = new(id, customerId, status, createdAt, orderItems);
         return order;
     }
 
@@ -456,20 +456,20 @@ public sealed class Order : AggregateRoot<OrderId>
 
         // Every product is checked before any stock changes, so a missing
         // one leaves everything as it was.
-        foreach (OrderItem item in Items)
+        foreach (OrderItem orderItem in Items)
         {
-            if (!productsById.ContainsKey(item.ProductId))
+            if (!productsById.ContainsKey(orderItem.ProductId))
             {
                 throw new InvalidOperationException(
-                    $"Product '{item.ProductId}' of order {Id} was not "
+                    $"Product '{orderItem.ProductId}' of order {Id} was not "
                     + "loaded.");
             }
         }
 
-        foreach (OrderItem item in Items)
+        foreach (OrderItem orderItem in Items)
         {
-            Product product = productsById[item.ProductId];
-            product.Release(item.Quantity);
+            Product product = productsById[orderItem.ProductId];
+            product.Release(orderItem.Quantity);
         }
     }
 
@@ -541,7 +541,7 @@ public sealed class Order : AggregateRoot<OrderId>
         {
             Product product = productsById[requested.ProductId];
             int index = quantities.FindIndex(
-                line => line.Product == product);
+                orderLine => orderLine.Product == product);
 
             if (index < 0)
             {
@@ -565,16 +565,16 @@ public sealed class Order : AggregateRoot<OrderId>
     {
         List<Error> errors = [];
 
-        foreach (ProductQuantity line in quantities)
+        foreach (ProductQuantity orderLine in quantities)
         {
             // A sum beyond an int is beyond any stock too.
-            bool hasStock = line.Quantity <= int.MaxValue
-                && line.Product.HasStockFor((int)line.Quantity);
+            bool hasStock = orderLine.Quantity <= int.MaxValue
+                && orderLine.Product.HasStockFor((int)orderLine.Quantity);
 
             if (!hasStock)
             {
                 Error insufficientStock =
-                    Errors.Products.InsufficientStock(line.Product.Id);
+                    Errors.Products.InsufficientStock(orderLine.Product.Id);
                 errors.Add(insufficientStock);
             }
         }
@@ -582,13 +582,13 @@ public sealed class Order : AggregateRoot<OrderId>
         return errors;
     }
 
-    private static decimal CalculateTotal(IReadOnlyList<OrderItem> items)
+    private static decimal CalculateTotal(IReadOnlyList<OrderItem> orderItems)
     {
         decimal total = 0;
 
-        foreach (OrderItem item in items)
+        foreach (OrderItem orderItem in orderItems)
         {
-            total += item.Subtotal;
+            total += orderItem.Subtotal;
         }
 
         return total;

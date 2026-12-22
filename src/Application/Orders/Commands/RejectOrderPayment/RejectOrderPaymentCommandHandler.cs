@@ -38,15 +38,15 @@ public sealed class RejectOrderPaymentCommandHandler(
         }
 
         List<string> productIds =
-            [.. order.Items.Select(item => item.ProductId)];
+            [.. order.Items.Select(orderItem => orderItem.ProductId)];
         IReadOnlyList<Product> products = await productRepository
             .GetByIdsAsync(productIds, cancellationToken);
 
-        Result<Order> rejected = order.RejectPayment(products);
+        Result<Order> orderResult = order.RejectPayment(products);
 
-        if (rejected.IsError)
+        if (orderResult.IsError)
         {
-            return Result<OrderDto>.Failure(rejected.Errors);
+            return Result<OrderDto>.Failure(orderResult.Errors);
         }
 
         await unitOfWork.SaveChangesAsync(cancellationToken);

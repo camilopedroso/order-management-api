@@ -60,7 +60,7 @@ public sealed class PlaceOrderCommandHandler(
         List<string> productIds =
         [
             .. request.Items
-                .Select(item => item.ProductId)
+                .Select(orderItem => orderItem.ProductId)
                 .Distinct(StringComparer.OrdinalIgnoreCase)
         ];
         IReadOnlyList<Product> products = await productRepository
@@ -73,15 +73,15 @@ public sealed class PlaceOrderCommandHandler(
         List<RequestedItem> requestedItems =
             [.. request.Items.Select(ToRequestedItem)];
 
-        Result<Order> placed = Order.Place(
+        Result<Order> orderResult = Order.Place(
             id, request.CustomerId, requestedItems, products, now);
 
-        if (placed.IsError)
+        if (orderResult.IsError)
         {
-            return Result<PlacedOrder>.Failure(placed.Errors);
+            return Result<PlacedOrder>.Failure(orderResult.Errors);
         }
 
-        Order order = placed.Value;
+        Order order = orderResult.Value;
         IdempotencyKey key = new(request.IdempotencyKey, requestHash);
         orderRepository.Add(order, key);
 
@@ -119,9 +119,9 @@ public sealed class PlaceOrderCommandHandler(
         }
 
         OrderDto dto = OrderDto.From(order);
-        PlacedOrder created = new(dto, IsReplay: false);
+        PlacedOrder pendingOrder = new(dto, IsReplay: false);
 
-        return created;
+        return pendingOrder;
     }
 
     // The order created earlier with this key: a replay when the request is
@@ -152,9 +152,9 @@ public sealed class PlaceOrderCommandHandler(
         return replay;
     }
 
-    private static RequestedItem ToRequestedItem(PlaceOrderItem item)
+    private static RequestedItem ToRequestedItem(PlaceOrderItem orderItem)
     {
-        RequestedItem requested = new(item.ProductId, item.Quantity);
+        RequestedItem requested = new(orderItem.ProductId, orderItem.Quantity);
         return requested;
     }
 }

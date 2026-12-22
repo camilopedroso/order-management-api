@@ -39,8 +39,8 @@ public sealed record OrderItem
         int quantity,
         decimal unitPrice)
     {
-        OrderItem item = new(productId, quantity, unitPrice);
-        return item;
+        OrderItem orderItem = new(productId, quantity, unitPrice);
+        return orderItem;
     }
 
     /// <summary>
@@ -63,7 +63,7 @@ public sealed record OrderItem
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(quantity);
         ArgumentOutOfRangeException.ThrowIfNegative(unitPrice);
 
-        OrderItem item = new(productId, quantity, unitPrice);
-        return item;
+        OrderItem orderItem = new(productId, quantity, unitPrice);
+        return orderItem;
     }
 }

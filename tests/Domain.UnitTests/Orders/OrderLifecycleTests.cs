@@ -298,7 +298,7 @@ public class OrderLifecycleTests
     {
         // Arrange
         OrderId id = OrderId.FromNumber(10001);
-        List<OrderItem> items =
+        List<OrderItem> orderItems =
             [OrderItem.Restore("PROD-001", 2, 50.00m),
              OrderItem.Restore("PROD-002", 1, 25.50m)];
 
@@ -308,7 +308,7 @@ public class OrderLifecycleTests
             TestData.CustomerId,
             OrderStatus.Confirmed,
             TestData.Now,
-            items);
+            orderItems);
 
         // Assert
         order.Id.Should().Be(id);

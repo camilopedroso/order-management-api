@@ -20,9 +20,9 @@ internal static class TestData
 
     public static PlaceOrderCommand PlaceOrderCommand()
     {
-        List<PlaceOrderItem> items =
+        List<PlaceOrderItem> orderItems =
             [new("PROD-001", 2), new("PROD-002", 1)];
-        PlaceOrderCommand command = new(IdempotencyKey, CustomerId, items);
+        PlaceOrderCommand command = new(IdempotencyKey, CustomerId, orderItems);
 
         return command;
     }
@@ -42,9 +42,9 @@ internal static class TestData
     /// </summary>
     public static Order PendingOrder(Product product)
     {
-        List<RequestedItem> items = [new(product.Id, 2)];
+        List<RequestedItem> orderItems = [new(product.Id, 2)];
         Order order = Order
-            .Place(OrderId, CustomerId, items, [product], Now)
+            .Place(OrderId, CustomerId, orderItems, [product], Now)
             .Value;
 
         return order;

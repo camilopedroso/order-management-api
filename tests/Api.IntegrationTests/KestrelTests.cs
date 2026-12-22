@@ -43,11 +43,11 @@ public class KestrelTests(SqlServerFixture sqlServer) : IAsyncLifetime
     {
         // Arrange: 100 items, the most an order can have. They use the 100
         // units of the product.
-        var item = new { productId = "PROD-001", quantity = 1 };
+        var orderItem = new { productId = "PROD-001", quantity = 1 };
         object body = new
         {
             customerId = ApiFactory.CustomerId,
-            items = Enumerable.Repeat(item, 100)
+            items = Enumerable.Repeat(orderItem, 100)
         };
 
         // Act

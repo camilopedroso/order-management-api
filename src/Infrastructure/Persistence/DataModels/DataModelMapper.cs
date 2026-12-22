@@ -18,20 +18,20 @@ internal static class DataModelMapper
     public static OrderDataModel ToDataModel(Order order, IdempotencyKey key)
     {
         long number = order.Id.Number;
-        List<OrderItemDataModel> items = [];
+        List<OrderItemDataModel> orderItems = [];
         int lineNumber = 0;
-        foreach (OrderItem item in order.Items)
+        foreach (OrderItem orderItem in order.Items)
         {
             lineNumber++;
             OrderItemDataModel itemRow = new()
             {
                 OrderId = number,
                 LineNumber = lineNumber,
-                ProductId = item.ProductId,
-                Quantity = item.Quantity,
-                UnitPrice = item.UnitPrice
+                ProductId = orderItem.ProductId,
+                Quantity = orderItem.Quantity,
+                UnitPrice = orderItem.UnitPrice
             };
-            items.Add(itemRow);
+            orderItems.Add(itemRow);
         }
 
         string status = order.Status.ToString();
@@ -44,7 +44,7 @@ internal static class DataModelMapper
             CreatedAt = order.CreatedAt,
             IdempotencyKey = key.Key,
             RequestHash = key.RequestHash,
-            Items = items
+            Items = orderItems
         };
 
         return row;
@@ -61,17 +61,17 @@ internal static class DataModelMapper
     /// </remarks>
     public static Order ToAggregate(OrderDataModel row)
     {
-        List<OrderItem> items =
+        List<OrderItem> orderItems =
         [
             .. row.Items
-                .OrderBy(item => item.LineNumber)
+                .OrderBy(orderItem => orderItem.LineNumber)
                 .Select(ToOrderItem)
         ];
         OrderId id = OrderId.FromNumber(row.Id);
         OrderStatus status = Enum.Parse<OrderStatus>(row.Status);
 
         Order order = Order.Restore(
-            id, row.CustomerId, status, row.CreatedAt, items);
+            id, row.CustomerId, status, row.CreatedAt, orderItems);
         return order;
     }
 
@@ -114,8 +114,8 @@ internal static class DataModelMapper
 
     private static OrderItem ToOrderItem(OrderItemDataModel row)
     {
-        OrderItem item = OrderItem.Restore(
+        OrderItem orderItem = OrderItem.Restore(
             row.ProductId, row.Quantity, row.UnitPrice);
-        return item;
+        return orderItem;
     }
 }

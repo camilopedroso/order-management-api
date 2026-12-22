@@ -122,9 +122,9 @@ public sealed class OrdersController : ApiControllerBase
         // so the client gets a 400 with a code, never a 500.
         IReadOnlyList<PlaceOrderItemRequest?> requestItems =
             request.Items ?? [];
-        List<PlaceOrderItem> items = [.. requestItems.Select(ToItem)];
+        List<PlaceOrderItem> orderItems = [.. requestItems.Select(ToItem)];
         PlaceOrderCommand command = new(
-            idempotencyKey ?? string.Empty, requested, items);
+            idempotencyKey ?? string.Empty, requested, orderItems);
 
         Result<PlacedOrder> result =
             await handler.Handle(command, cancellationToken);
@@ -342,12 +342,12 @@ public sealed class OrdersController : ApiControllerBase
         return problem;
     }
 
-    private static PlaceOrderItem ToItem(PlaceOrderItemRequest? item)
+    private static PlaceOrderItem ToItem(PlaceOrderItemRequest? requestItem)
     {
-        string productId = item?.ProductId ?? string.Empty;
-        int quantity = item?.Quantity ?? 0;
-        PlaceOrderItem command = new(productId, quantity);
-        return command;
+        string productId = requestItem?.ProductId ?? string.Empty;
+        int quantity = requestItem?.Quantity ?? 0;
+        PlaceOrderItem orderItem = new(productId, quantity);
+        return orderItem;
     }
 
     private OkObjectResult ToOkResponse(OrderDto order)

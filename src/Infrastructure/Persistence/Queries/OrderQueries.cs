@@ -158,10 +158,10 @@ internal sealed class OrderQueries(OrderManagementDbContext context)
 
     private static OrderDto ToDto(OrderDataModel row)
     {
-        List<OrderItemDto> items =
+        List<OrderItemDto> orderItems =
         [
             .. row.Items
-                .OrderBy(item => item.LineNumber)
+                .OrderBy(orderItem => orderItem.LineNumber)
                 .Select(ToItemDto)
         ];
         string id = FormatId(row.Id);
@@ -172,7 +172,7 @@ internal sealed class OrderQueries(OrderManagementDbContext context)
             row.Status,
             row.TotalAmount,
             row.CreatedAt,
-            items);
+            orderItems);
         return dto;
     }
 

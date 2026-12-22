@@ -12,18 +12,20 @@ internal sealed class OrderItemConfiguration
     {
         builder.ToTable("OrderItems", Schemas.Sales, ConfigureTable);
 
-        builder.HasKey(item => new { item.OrderId, item.LineNumber });
+        builder.HasKey(
+            orderItem => new { orderItem.OrderId, orderItem.LineNumber });
 
-        builder.Property(item => item.ProductId)
+        builder.Property(orderItem => orderItem.ProductId)
             .HasMaxLength(Product.IdMaxLength)
             .IsRequired();
 
-        builder.Property(item => item.UnitPrice).HasPrecision(18, 2);
+        builder.Property(orderItem => orderItem.UnitPrice).HasPrecision(18, 2);
 
         // The domain adds up a repeated product into one line, so a product
         // appears once per order; the index makes sure of it.
         builder
-            .HasIndex(item => new { item.OrderId, item.ProductId })
+            .HasIndex(
+                orderItem => new { orderItem.OrderId, orderItem.ProductId })
             .IsUnique();
 
         // Why a foreign key: an order line can never point to a product
@@ -31,7 +33,7 @@ internal sealed class OrderItemConfiguration
         // deleted.
         builder.HasOne<ProductDataModel>()
             .WithMany()
-            .HasForeignKey(item => item.ProductId)
+            .HasForeignKey(orderItem => orderItem.ProductId)
             .OnDelete(DeleteBehavior.Restrict);
     }
 

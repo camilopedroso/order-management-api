@@ -60,8 +60,8 @@ internal static class TestData
     /// </summary>
     public static Order PendingOrder(params Product[] products)
     {
-        List<RequestedItem> items = [new("PROD-001", 2)];
-        Order order = Place(CustomerId, items, products).Value;
+        List<RequestedItem> orderItems = [new("PROD-001", 2)];
+        Order order = Place(CustomerId, orderItems, products).Value;
 
         return order;
     }

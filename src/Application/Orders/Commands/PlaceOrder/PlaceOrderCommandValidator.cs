@@ -49,7 +49,7 @@ public sealed class PlaceOrderCommandValidator
         RuleFor(command => command.Items)
             .NotEmpty()
             .WithErrorCode(noItems.Code).WithMessage(noItems.Description)
-            .Must(items => items.Count <= PlaceOrderCommand.MaxItems)
+            .Must(orderItems => orderItems.Count <= PlaceOrderCommand.MaxItems)
             .WithErrorCode(tooManyItems.Code)
             .WithMessage(tooManyItems.Description);
 
@@ -69,7 +69,7 @@ public sealed class PlaceOrderCommandValidator
         // reused; FluentValidation names the field (Items[0].ProductId).
         Error missingProduct = Errors.Orders.MissingProductId(string.Empty);
         Error invalidProduct = Errors.Products.InvalidId;
-        item.RuleFor(line => line.ProductId)
+        item.RuleFor(orderLine => orderLine.ProductId)
             .NotEmpty()
             .WithErrorCode(missingProduct.Code)
             .WithMessage(missingProduct.Description)
@@ -79,7 +79,7 @@ public sealed class PlaceOrderCommandValidator
 
         Error invalidQuantity = Errors.Orders.InvalidQuantity(string.Empty);
         Error quantityTooLarge = PlaceOrderErrors.QuantityTooLarge;
-        item.RuleFor(line => line.Quantity)
+        item.RuleFor(orderLine => orderLine.Quantity)
             .GreaterThan(0)
             .WithErrorCode(invalidQuantity.Code)
             .WithMessage(invalidQuantity.Description)

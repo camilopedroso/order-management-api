@@ -48,7 +48,7 @@ public class OrderPersistenceTests(SqlServerFixture sqlServer)
         order.TotalAmount.Should().Be(125.00m);
         order.CreatedAt.Should().Be(TestDatabase.Now);
         List<string> productIds =
-            [.. order.Items.Select(item => item.ProductId)];
+            [.. order.Items.Select(orderItem => orderItem.ProductId)];
         productIds.Should().Equal("TEST-002", "TEST-001");
 
         // The stock reserved in the same transaction.
@@ -129,15 +129,15 @@ public class OrderPersistenceTests(SqlServerFixture sqlServer)
     {
         // Arrange: each one takes 6 of the 10 units; TEST-002 has enough
         // for both.
-        RequestedItem[] items =
+        RequestedItem[] orderItems =
         [
             new RequestedItem("TEST-002", 1),
             new RequestedItem("TEST-001", 6)
         ];
         await using TestScope first = _database.CreateScope();
         await using TestScope second = _database.CreateScope();
-        await first.PlaceAsync("key-1", items, _database.Clock);
-        await second.PlaceAsync("key-2", items, _database.Clock);
+        await first.PlaceAsync("key-1", orderItems, _database.Clock);
+        await second.PlaceAsync("key-2", orderItems, _database.Clock);
         await first.UnitOfWork.SaveChangesAsync(default);
 
         // Act
@@ -166,11 +166,11 @@ public class OrderPersistenceTests(SqlServerFixture sqlServer)
         {
             RequestedItem scarce = new("TEST-001", 1);
             RequestedItem plentiful = new("TEST-003", 1);
-            RequestedItem[] items = index % 2 == 0
+            RequestedItem[] orderItems = index % 2 == 0
                 ? [scarce, plentiful]
                 : [plentiful, scarce];
             TestScope scope = _database.CreateScope();
-            await scope.PlaceAsync($"key-{index}", items, _database.Clock);
+            await scope.PlaceAsync($"key-{index}", orderItems, _database.Clock);
             scopes.Add(scope);
         }
 
@@ -214,7 +214,7 @@ public class OrderPersistenceTests(SqlServerFixture sqlServer)
         {
             Order order = (await scope.Orders.GetByIdAsync(id, default))!;
             List<string> productIds =
-                [.. order.Items.Select(item => item.ProductId)];
+                [.. order.Items.Select(orderItem => orderItem.ProductId)];
             IReadOnlyList<Product> products =
                 await scope.Products.GetByIdsAsync(productIds, default);
             order.Cancel(products);

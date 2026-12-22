@@ -36,11 +36,11 @@ public sealed class ApproveOrderPaymentCommandHandler(
             return Errors.Orders.NotFound;
         }
 
-        Result<Order> confirmed = order.Confirm();
+        Result<Order> orderResult = order.Confirm();
 
-        if (confirmed.IsError)
+        if (orderResult.IsError)
         {
-            return Result<OrderDto>.Failure(confirmed.Errors);
+            return Result<OrderDto>.Failure(orderResult.Errors);
         }
 
         await unitOfWork.SaveChangesAsync(cancellationToken);

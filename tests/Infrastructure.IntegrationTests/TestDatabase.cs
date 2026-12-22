@@ -83,10 +83,10 @@ internal sealed class TestDatabase(SqlServerFixture sqlServer)
     /// </summary>
     public async Task<OrderId> PlaceAsync(
         string idempotencyKey,
-        params RequestedItem[] items)
+        params RequestedItem[] orderItems)
     {
         await using TestScope scope = CreateScope();
-        Order order = await scope.PlaceAsync(idempotencyKey, items, Clock);
+        Order order = await scope.PlaceAsync(idempotencyKey, orderItems, Clock);
         await scope.UnitOfWork.SaveChangesAsync(default);
 
         return order.Id;
@@ -122,17 +122,18 @@ internal sealed record TestScope(
     /// </summary>
     public async Task<Order> PlaceAsync(
         string idempotencyKey,
-        RequestedItem[] items,
+        RequestedItem[] orderItems,
         TimeProvider clock)
     {
-        List<string> productIds = [.. items.Select(item => item.ProductId)];
+        List<string> productIds =
+            [.. orderItems.Select(orderItem => orderItem.ProductId)];
         IReadOnlyList<Product> products =
             await Products.GetByIdsAsync(productIds, default);
         OrderId id = await IdGenerator.NextAsync(default);
         DateTimeOffset now = clock.GetUtcNow();
 
         Order order = Order
-            .Place(id, TestDatabase.CustomerId, items, products, now)
+            .Place(id, TestDatabase.CustomerId, orderItems, products, now)
             .Value;
         IdempotencyKey key = new(idempotencyKey, RequestHash);
         Orders.Add(order, key);
