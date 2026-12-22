@@ -109,6 +109,11 @@ pods) to run and monitor. It is an acceptable price.
 - **What happens if it stops after publishing and before marking:** the
   message is published again. Delivery is therefore *at least once*, and
   every consumer must tolerate duplicates.
+- **What happens if a message cannot be published** (no queue is bound to
+  its key yet, for example): it is tried again after a growing wait (5 to 30
+  seconds), and only the next messages of the same order wait behind it.
+  The order of the messages matters within one order; between two orders, it
+  does not, so one stuck message never stops the others.
 
 **Consuming without processing twice (inbox).**
 
@@ -123,10 +128,13 @@ pods) to run and monitor. It is an acceptable price.
 
 - **A transient error** (the database is down, a `Concurrency.Conflict`):
   the message goes to a wait queue with a TTL and comes back after a
-  growing delay (5 s, 30 s, 2 min). After three attempts, it goes to the
+  growing delay (5 s, 30 s, 2 min). After three retries, it goes to the
   dead-letter queue (`.dlq`) for someone to investigate.
 - **A message that can never succeed** (invalid JSON, an order that does
   not exist): it goes straight to the dead-letter queue, with no retries.
+- **Someone has to know:** each service watches its own dead-letter queues
+  and writes a `Critical` log, starting with `ALERT`, when a message arrives
+  in one.
 
 **Contracts without a shared library.** Each service declares the records
 of the messages it publishes and consumes, as camelCase JSON. A shared
@@ -150,6 +158,12 @@ customer can cancel while the order is Pending or Confirmed.
 the stock back. After Shipped, cancelling is no longer a change of status
 but a return, a different process, with transport and inspection. That is
 why Shipped is final, as are Cancelled and PaymentRejected.
+
+**When no payment answer arrives.** The order would stay Pending forever,
+holding its stock. After three minutes (`PaymentDeadline:Timeout`), the API
+cancels it and gives the stock back. The time must be longer than all the
+payment attempts together (about 2 min 35 s), or orders that could still be
+paid would be cancelled.
 
 **Races.** The customer and the services act at the same time, so a
 message may arrive for an order that has already changed:
@@ -188,6 +202,13 @@ in each.
 matters is showing its three outcomes: approved, rejected, and a provider
 that is down.
 
+**Why the provider receives the order id as an idempotency key.** The charge
+happens outside our database, so no transaction covers it. If the service
+stops after the charge and before saving it, the message comes back, and the
+order would be charged twice. With the key, the provider recognizes the
+repeated charge and returns the first answer. It is the same protection our
+own API offers its clients, and the inbox gives the consumers.
+
 **Why it has no layers.** It is a single project: one consumer, one table
 and two control endpoints, available only in Development. Layers there
 would add files without separating anything.
@@ -208,3 +229,84 @@ being dropped.
 **When to revisit.** If either service became real (a payment provider
 with refunds and chargebacks, a warehouse with real stock and carriers), it
 would get layers, like the orders service.
+
+## Paging: page numbers by default, a cursor for large volumes
+
+**Context.** The assessment asks for
+`GET /api/orders?customerId=&page=&pageSize=`, that is, paging by number.
+
+**Decision.** That is the default. A setting, `Paging:Mode` in
+`src/Api/appsettings.json`, changes it to a cursor, which is our suggestion
+for a large volume of data.
+
+**The problem with page numbers.** They become an `OFFSET` in SQL: to reach
+page 5,000, the database reads and discards the 4,999 pages before it. It
+also counts the whole list at every request, to return the total. And if a
+new order arrives while the client is paging, it pushes the others down, and
+one of them shows up on two pages.
+
+**How the cursor solves it.** Each page returns a `nextCursor`, a text that
+marks the last order sent. The next request sends it back, and the index
+takes the database straight to the order that follows.
+
+Measured with 200,000 orders of one customer, 20 per page, on a development
+machine (approximate times):
+
+| Mode | Page 1 | Page 5,000 |
+|---|---|---|
+| `Offset` | 48 ms | 407 ms |
+| `Cursor` | 9 ms | 10 ms |
+
+**The cost of the cursor.** It only offers "next page": there is no jump to
+a page, and no total. That is why both exist, and why the choice is a
+setting.
+
+## Assumptions
+
+The assessment leaves some points open. This is what we assumed for each one:
+
+| Open point | What we assumed |
+|---|---|
+| How to recognize a repeated request | By the `Idempotency-Key` header, which is required: without it, the API answers 400. The assessment's example does not have this header. Comparing only the content would not be enough, because a customer may really want two identical orders. |
+| Who the customer is | The `sub` of the JWT access token. The `customerId` in the body or in the URL must be the same; otherwise, the answer is a 403. |
+| Where the token comes from | From an identity provider. In real life, it would be a separate service (Microsoft Entra ID, Auth0 or Keycloak, for example), with the users, their passwords and the sign-in; this API would only check the tokens it issues. Here, `POST /api/dev/token` stands in for it, only in Development. |
+| When the stock is reserved | When the order is created, before the payment, so two customers never pay for the same last unit. |
+| How late an order can be cancelled | Until it is shipped (see "Order lifecycle", above). |
+| How long an order waits for its payment | Three minutes; then it is cancelled, and its stock goes back. A short time, so it can be seen in a demonstration (`PaymentDeadline:Timeout`). |
+| The same product in two items | The quantities are added up in a single item. |
+| A product that does not exist | A 400, not a 404: the URL exists; the mistake is in the body. |
+| The size of an order | At most 100 items, and 1,000 units of each, so that a typo or an attack cannot reserve the whole stock. |
+| Currency | A single one. The amounts carry no currency. |
+| Products and customers | No endpoints for them. The products come from a migration, and a customer is only the id in the token. |
+
+## Known limitations
+
+This is a test project with a short deadline, and we chose to leave some
+things out of its scope. None of them affects what the assessment asks for.
+In a real product, each one would have to be solved, and the last column
+says how.
+
+**Payment and shipping.** The assessment does not ask for a payment. We
+added a simulated one to close the saga, and it is incomplete: **it never
+gives money back.**
+
+| Limitation | Consequence | What we would do |
+|---|---|---|
+| Cancelling an order that is already paid does not refund it. | The order becomes Cancelled and its stock goes back, but the payment stays Approved. | The payment service would read `order.cancelled` and ask the provider for a refund. |
+| A payment approved after its order was cancelled, by the customer or by the deadline, is not refunded either. | The order stays Cancelled, and the log warns that the payment must be refunded. Someone has to read it. | The same consumer would solve it. |
+| A shipment of an order that was cancelled at the last moment is only logged. | Someone has to arrange the return of the goods. | Publish a message that starts the return. |
+
+**Messages.**
+
+| Limitation | Consequence | What we would do |
+|---|---|---|
+| The outbox and inbox tables only grow. | Finding the pending messages stays fast, because its indexes contain only them, but the tables take up more and more space. | A periodic job that deletes the rows processed more than a few days ago. The inbox must keep an id for as long as its message could still be delivered again. |
+| A message in a dead-letter queue is not sent again automatically. | The alert calls someone, who fixes the cause and moves the message back by hand. | A command, or a small screen, to send the messages back to their queue. |
+
+**Performance and operation.**
+
+| Limitation | Consequence | What we would do |
+|---|---|---|
+| Paging by number is slow on distant pages. | See "Paging", above. | Change `Paging:Mode` to `Cursor`. |
+| There is no rate limit. | A single client can overload the API. | ASP.NET Core's rate limiter, or one in an API gateway. |
+| There are no health checks, metrics or tracing. | An orchestrator such as Kubernetes cannot tell whether a service is healthy, and following an order across the three services means searching three logs. | ASP.NET Core's health checks, and OpenTelemetry for metrics and tracing. |

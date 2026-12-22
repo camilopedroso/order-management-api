@@ -2,7 +2,8 @@ namespace OrderManagement.Domain.OrderAggregate;
 
 /// <summary>
 ///     Where an order is in its life cycle. The assessment does not define
-///     the statuses; these are an assumption, documented in the README.
+///     the statuses; these are an assumption, documented in
+///     docs/decisions.md.
 /// </summary>
 /// <remarks>
 ///     These are the states of the order saga: each step moves the order
