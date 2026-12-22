@@ -155,6 +155,29 @@ public sealed class OrderCreatedConsumerTests(
     }
 
     [Fact]
+    public async Task A_charge_whose_commit_was_lost_is_not_made_again()
+    {
+        // Arrange: the first attempt charged the order, and the service
+        // stopped before the commit, so the database knows nothing of it.
+        // The limit has changed since then, so a second charge would show: it
+        // would be rejected.
+        ChargeResult lost = _host.Simulator.Charge(OrderId, 150.00m);
+        lost.IsApproved.Should().BeTrue();
+        _host.Simulator.Change(new(0.00m, 0.0));
+        string probe = await _host.BindProbeQueueAsync("payment.approved");
+        await _host.StartAsync();
+
+        // Act: the message is delivered again.
+        await _host.PublishOrderCreatedAsync(
+            Guid.CreateVersion7(), OrderCreated(150.00m));
+        await _host.GetAsync(probe);
+
+        // Assert: the answer of the first charge.
+        Payment payment = await SinglePaymentAsync();
+        payment.Status.Should().Be(PaymentStatus.Approved);
+    }
+
+    [Fact]
     public async Task A_provider_down_sends_the_message_to_retry()
     {
         // Arrange: every charge fails as if the provider were down.

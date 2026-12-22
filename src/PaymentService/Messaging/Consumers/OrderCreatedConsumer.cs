@@ -19,6 +19,12 @@ namespace OrderManagement.PaymentService.Messaging.Consumers;
 ///     inbox row, added by <see cref="MessageConsumerHost"/>). Either all
 ///     three are saved or none is, so a charge is never saved without its
 ///     answer.
+///     Deduplication, in three places, each one for a different case:
+///     1. The inbox: the same message delivered twice.
+///     2. The unique index on the order id: another message for an order
+///        already charged.
+///     3. The provider's idempotency key: a charge made by an attempt
+///        that never committed.
 ///     What happens if the provider is down: the exception leaves nothing
 ///     saved, and the host tries the message again later.
 /// </remarks>
@@ -61,9 +67,16 @@ internal sealed class OrderCreatedConsumer(
             return;
         }
 
+        // Why the order id as the idempotency key: the check above only
+        // sees what was committed. If this service stops after the charge
+        // and before the commit, the message comes back and finds no
+        // payment; the provider recognizes the key and does not charge
+        // again. The order id is the same in every attempt, and an order
+        // is charged once.
         // May throw PaymentProviderUnavailableException: nothing is
         // saved, and the message is tried again later.
-        ChargeResult charge = provider.Charge(message.TotalAmount);
+        ChargeResult charge =
+            provider.Charge(message.OrderId, message.TotalAmount);
 
         Payment payment = ToPayment(message, charge);
         context.Payments.Add(payment);

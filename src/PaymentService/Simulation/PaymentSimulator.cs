@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Globalization;
 
 namespace OrderManagement.PaymentService.Simulation;
@@ -14,6 +15,9 @@ namespace OrderManagement.PaymentService.Simulation;
 ///     Why no lock: the settings are an immutable record, replaced whole.
 ///     A charge always sees one coherent set, never a new limit with an old
 ///     failure rate.
+///     Why it remembers its answers: real providers accept an idempotency
+///     key, and answer a repeated key with the first answer instead of
+///     charging again. See <see cref="Charge"/>.
 /// </remarks>
 internal sealed class PaymentSimulator(
     SimulationSettings initialSettings,
@@ -25,6 +29,12 @@ internal sealed class PaymentSimulator(
     // field is only ever replaced whole; a "read, change, write" would need
     // Interlocked or a lock.
     private volatile SimulationSettings _settings = initialSettings;
+
+    // The answer given to each idempotency key. In memory, so a restart
+    // forgets it: enough for a simulation. A real provider keeps it on its
+    // side, where a restart of this service does not affect it.
+    private readonly ConcurrentDictionary<string, ChargeResult> _answers =
+        new();
 
     public SimulationSettings Settings => _settings;
 
@@ -39,13 +49,31 @@ internal sealed class PaymentSimulator(
             settings.TransientFailureRate);
     }
 
-    /// <summary>Charges an amount, as the provider would.</summary>
+    /// <summary>
+    ///     Charges an amount, as the provider would: at most once per
+    ///     idempotency key.
+    /// </summary>
+    /// <remarks>
+    ///     Why the key: the charge happens outside this service's database,
+    ///     so no transaction covers both. If the service stops after the
+    ///     charge and before its commit, nothing was saved here (neither the
+    ///     payment nor the inbox row), and the message comes back. Without
+    ///     the key, the customer would pay twice.
+    ///     What happens with a repeated key: the first answer returns, even
+    ///     if the settings changed since.
+    ///     What happens with the provider down: nothing was charged, so
+    ///     nothing is remembered, and the next attempt may succeed.
+    /// </remarks>
+    /// <param name="idempotencyKey">
+    ///     The same for every attempt of the same charge.
+    /// </param>
+    /// <param name="amount">The amount to charge.</param>
     /// <returns>Approved, or rejected with the reason.</returns>
     /// <exception cref="PaymentProviderUnavailableException">
     ///     The draw of <see cref="SimulationSettings.TransientFailureRate"/>
     ///     failed: the provider is "down", and the charge may succeed later.
     /// </exception>
-    public ChargeResult Charge(decimal amount)
+    public ChargeResult Charge(string idempotencyKey, decimal amount)
     {
         // A local copy: the whole charge uses the same settings, even if
         // they change in the middle.
@@ -61,6 +89,17 @@ internal sealed class PaymentSimulator(
                 "The payment provider is unavailable (simulated).");
         }
 
+        // One step, and not "look, then add": two charges with the same key
+        // at the same time get the same answer.
+        ChargeResult decided = Decide(settings, amount);
+        ChargeResult answer = _answers.GetOrAdd(idempotencyKey, decided);
+        return answer;
+    }
+
+    private static ChargeResult Decide(
+        SimulationSettings settings,
+        decimal amount)
+    {
         bool aboveLimit = amount > settings.DeclineAbove;
         if (aboveLimit)
         {
