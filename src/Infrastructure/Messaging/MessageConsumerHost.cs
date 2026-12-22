@@ -161,7 +161,13 @@ internal sealed class MessageConsumerHost(
         CancellationToken cancellationToken = delivery.CancellationToken;
         try
         {
+            // The order of these two calls matters: a message is acknowledged
+            // only when its work is saved, or it could be lost.
+            // Handles the message and saves, or forwards a copy of it to the
+            // retry or the dead-letter queue.
             await ConsumeOrForwardAsync(channel, consumer, delivery);
+
+            // Sends the ack.
             await channel.BasicAckAsync(
                 delivery.DeliveryTag,
                 multiple: false,
@@ -222,6 +228,9 @@ internal sealed class MessageConsumerHost(
         OrderManagementDbContext context = scope.ServiceProvider
             .GetRequiredService<OrderManagementDbContext>();
 
+        // Deduplication (the inbox): the same message may arrive more than
+        // once, always with the same MessageId. If this consumer has already
+        // processed it, it is ignored.
         bool alreadyProcessed = await context.ProcessedMessages.AnyAsync(
             message => message.MessageId == messageId
                 && message.Consumer == consumer.Queue,
