@@ -394,7 +394,7 @@ sends valid ones. The tests write them byte by byte, on a TCP connection.
 | The authentication | `src/Api/DependencyInjection.cs` |
 | The unexpected errors | `src/Api/Common/Errors/GlobalExceptionHandler.cs` |
 | The limits of the web server | `src/Api/Program.cs` |
-| The outbox relay | `src/Infrastructure/Outbox/OutboxPublisher.cs` |
+| The outbox relay | `src/Infrastructure/Outbox/OutboxMessagePublisherWorker.cs` |
 | The inbox, retries and dead letters | `src/Infrastructure/Messaging/MessageConsumerHost.cs` |
 | The dead-letter alert | `src/Infrastructure/Messaging/DeadLetterMonitor.cs` |
 | The payment deadline | `src/Infrastructure/PaymentDeadline/PaymentDeadlineWorker.cs` |

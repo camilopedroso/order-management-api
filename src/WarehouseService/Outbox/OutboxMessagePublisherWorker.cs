@@ -1,21 +1,18 @@
 using System.Text;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Hosting;
-using Microsoft.Extensions.Logging;
-using OrderManagement.Infrastructure.Messaging;
-using OrderManagement.Infrastructure.Persistence;
+using OrderManagement.WarehouseService.Messaging;
+using OrderManagement.WarehouseService.Persistence;
 using RabbitMQ.Client;
 
-namespace OrderManagement.Infrastructure.Outbox;
+namespace OrderManagement.WarehouseService.Outbox;
 
 /// <summary>
 ///     The outbox relay: publishes the pending messages of the outbox to
 ///     RabbitMQ, oldest first, and marks each one as processed.
 /// </summary>
 /// <remarks>
-///     Why a relay: the order and its message were saved in one
-///     transaction, so the message exists if and only if the order does.
+///     Why a relay: the shipment and its message were saved in one
+///     transaction, so the message exists if and only if the shipment does.
 ///     This worker only has to carry it to the broker, however long the
 ///     broker is down.
 ///     How a message counts as sent: publisher confirms. The broker answers
@@ -28,19 +25,20 @@ namespace OrderManagement.Infrastructure.Outbox;
 ///     its routing key yet, the broker refused it): it stays pending, with
 ///     <c>Attempts</c>, <c>LastError</c> and the time of its next attempt.
 ///     The next messages of the same order wait behind it, so they are
-///     never published out of order (an OrderCancelled before its
-///     OrderConfirmed). The other orders are not affected.
-///     With more than one instance of the API, two relays may publish the
+///     never published out of order. The other orders are not affected.
+///     A copy of the orders service's relay, adapted: it publishes to the
+///     <c>warehouse</c> exchange.
+///     With more than one instance of the service, two relays may publish the
 ///     same message: the inbox makes that harmless.
 /// </remarks>
-internal sealed class OutboxPublisher(
+internal sealed class OutboxMessagePublisherWorker(
     RabbitMqConnection connection,
     IServiceScopeFactory scopeFactory,
     TimeProvider timeProvider,
-    ILogger<OutboxPublisher> logger) : BackgroundService
+    ILogger<OutboxMessagePublisherWorker> logger) : BackgroundService
 {
-    // How often the outbox is read when it is empty: an order reaches
-    // the payment service within about a second.
+    // How often the outbox is read when it is empty: a shipment reaches
+    // the orders service within about a second.
     private static readonly TimeSpan PollingInterval = TimeSpan.FromSeconds(1);
 
     // The wait after the broker fails, so one that is down is not flooded.
@@ -128,7 +126,7 @@ internal sealed class OutboxPublisher(
         // Declared here too: the exchange must exist before the first
         // publish, whichever service starts first.
         await channel.ExchangeDeclareAsync(
-            MessagingTopology.OrdersExchange,
+            MessagingTopology.WarehouseExchange,
             ExchangeType.Topic,
             durable: true,
             autoDelete: false,
@@ -143,19 +141,19 @@ internal sealed class OutboxPublisher(
         CancellationToken cancellationToken)
     {
         await using AsyncServiceScope scope = scopeFactory.CreateAsyncScope();
-        OrderManagementDbContext context = scope.ServiceProvider
-            .GetRequiredService<OrderManagementDbContext>();
+        WarehouseDbContext context = scope.ServiceProvider
+            .GetRequiredService<WarehouseDbContext>();
 
-        List<OutboxMessage> pending =
+        List<OutboxMessage> pendingMessages =
             await FindPublishableAsync(context, cancellationToken);
 
         // Publishing a message frees the next one of its order, so after
         // any message the outbox is read again at once.
-        PublishOutcome outcome = pending.Count > 0
+        PublishOutcome outcome = pendingMessages.Count > 0
             ? PublishOutcome.MayHaveMore
             : PublishOutcome.Done;
 
-        foreach (OutboxMessage message in pending)
+        foreach (OutboxMessage message in pendingMessages)
         {
             try
             {
@@ -186,6 +184,8 @@ internal sealed class OutboxPublisher(
         // Saves the marks of the published ones and the failure, if any.
         // Not with the stopping token: a message already published should
         // be marked even while the service stops.
+        // No Update call: EF tracks the rows it read, and turns what changed
+        // in them (ProcessedAt, or the failure) into an UPDATE of each row.
         await context.SaveChangesAsync(CancellationToken.None);
         return outcome;
     }
@@ -196,7 +196,7 @@ internal sealed class OutboxPublisher(
     // Why the messages waiting for their next attempt are left out: they
     // would fill the batch, and the other orders would wait behind them.
     private async Task<List<OutboxMessage>> FindPublishableAsync(
-        OrderManagementDbContext context,
+        WarehouseDbContext context,
         CancellationToken cancellationToken)
     {
         DateTime utcNow = timeProvider.GetUtcNow().UtcDateTime;
@@ -248,7 +248,7 @@ internal sealed class OutboxPublisher(
         // started yet) is returned, and the publish fails, instead of the
         // broker dropping it in silence.
         await channel.BasicPublishAsync(
-            MessagingTopology.OrdersExchange,
+            MessagingTopology.WarehouseExchange,
             routingKey,
             mandatory: true,
             basicProperties: properties,

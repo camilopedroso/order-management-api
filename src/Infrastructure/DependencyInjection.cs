@@ -83,7 +83,7 @@ public static class DependencyInjection
         services.AddSingleton<IMessageConsumer, PaymentRejectedConsumer>();
         services.AddSingleton<IMessageConsumer, OrderShippedConsumer>();
 
-        services.AddHostedService<OutboxPublisher>();
+        services.AddHostedService<OutboxMessagePublisherWorker>();
         services.AddHostedService<MessageConsumerHost>();
         services.AddHostedService<DeadLetterMonitor>();
     }

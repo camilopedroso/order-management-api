@@ -72,7 +72,7 @@ internal static class DependencyInjection
         services.AddSingleton<IMessageConsumer, OrderConfirmedConsumer>();
         services.AddSingleton<IMessageConsumer, OrderCancelledConsumer>();
 
-        services.AddHostedService<OutboxPublisher>();
+        services.AddHostedService<OutboxMessagePublisherWorker>();
         services.AddHostedService<MessageConsumerHost>();
         services.AddHostedService<DeadLetterMonitor>();
         services.AddHostedService<ShipmentDispatcher>();

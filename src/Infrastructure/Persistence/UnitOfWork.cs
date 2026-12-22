@@ -104,6 +104,11 @@ internal sealed class UnitOfWork(
                 await ApplyAsync(change, token);
             }
 
+            // Commits together, or not at all:
+            // - the orders, new or changed, and the items of the new ones;
+            // - the outbox messages of their events;
+            // - the inbox row, if a message from RabbitMQ started this;
+            // - the stock of their products.
             await transaction.CommitAsync(token);
         }
     }
