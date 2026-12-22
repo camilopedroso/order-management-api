@@ -105,6 +105,19 @@ Request* above each request, from top to bottom.
 If the stock runs out, `scripts/restock.sql` adds more units. The comment at
 the top of the file says how to run it.
 
+To see everything that happened to an order, run `scripts/order-timeline.sql`
+in the same way, with the number of the order in its first line of code. It
+only reads, and lists each step in the three services, with its time.
+
+**No refund yet.** If an order is cancelled after its payment was approved, or
+just before the approval arrives, the script shows the order as `Cancelled`
+and the payment as `Approved`: the money is not given back. The assessment
+does not ask for a payment. The one here is simulated, only to show the whole
+flow of an order, and refunds were left out because of the short deadline. In
+a real product, the payment service would react to the cancelled order and ask
+the provider for the refund: see the
+[known limitations](docs/decisions.md#known-limitations).
+
 ## Run it in the debugger
 
 This needs Docker, the [.NET 10 SDK](https://dotnet.microsoft.com/download)
