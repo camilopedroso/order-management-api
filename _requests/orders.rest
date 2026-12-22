@@ -404,13 +404,15 @@ Authorization: Bearer {{login.response.body.accessToken}}
 #      worker publishes the message to the "orders" exchange.
 #      While no service has bound a queue to order.created (the payment
 #      service is not running), RabbitMQ answers NO_ROUTE. The message stays
-#      pending, with Attempts and LastError, and the API logs a warning
-#      every 5 seconds:
-#        Outbox message ... (OrderCreated) was not published, attempt 1:
+#      pending, with Attempts and LastError, and the API logs a warning at
+#      each attempt (after 5, 10, 20 and then every 30 seconds):
+#        Outbox message ... (OrderCreated) of order ORD-... was not
+#        published, attempt 1; it will be tried again in 00:00:05: ...
 #        312 NO_ROUTE ...
-#      Nothing is lost: it is published as soon as a queue is bound to its
-#      routing key.
-#        SELECT Type, Attempts, ProcessedAt, LastError
+#      Nothing is lost: it is published at the next attempt after a queue
+#      is bound to its routing key. Only the later messages of the same
+#      order wait for it; the other orders go on.
+#        SELECT OrderId, Type, Attempts, NextAttemptAt, ProcessedAt, LastError
 #        FROM [Messaging].[OutboxMessages] ORDER BY OccurredAt DESC;
 #
 #  9.3 Approving a payment by hand, as the payment service would

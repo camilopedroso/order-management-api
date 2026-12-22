@@ -23,9 +23,9 @@ namespace OrderManagement.WarehouseService.Outbox;
 ///     delivery is "at least once", and why the consumers have an inbox.
 ///     What happens if a message cannot be published (no queue is bound to
 ///     its routing key yet, the broker refused it): it stays pending, with
-///     <c>Attempts</c> and <c>LastError</c>, and the batch stops there. The
-///     next messages wait behind it, so they are never published out of
-///     order.
+///     <c>Attempts</c>, <c>LastError</c> and the time of its next attempt.
+///     The next messages of the same order wait behind it, so they are
+///     never published out of order. The other orders are not affected.
 ///     A copy of the orders service's relay, adapted: it publishes to the
 ///     <c>warehouse</c> exchange.
 ///     With more than one instance of the service, two relays may publish the
@@ -41,8 +41,16 @@ internal sealed class OutboxPublisher(
     // the orders service within about a second.
     private static readonly TimeSpan PollingInterval = TimeSpan.FromSeconds(1);
 
-    // The wait after a failure, so a broker that is down is not flooded.
+    // The wait after the broker fails, so one that is down is not flooded.
     private static readonly TimeSpan FailureDelay = TimeSpan.FromSeconds(5);
+
+    // The waits of a message that failed on its own: 5, 10, 20 and then
+    // always 30 seconds. Growing, so messages that stay stuck cost little;
+    // and never long, so they leave soon after the cause is fixed.
+    private static readonly TimeSpan FirstRetryDelay =
+        TimeSpan.FromSeconds(5);
+
+    private static readonly TimeSpan MaxRetryDelay = TimeSpan.FromSeconds(30);
 
     private const int BatchSize = 50;
 
@@ -70,11 +78,10 @@ internal sealed class OutboxPublisher(
                 PublishOutcome outcome =
                     await PublishPendingAsync(channel, stoppingToken);
 
-                // A full batch: there may be more, so no pause.
                 wait = outcome switch
                 {
-                    PublishOutcome.FullBatch => TimeSpan.Zero,
-                    PublishOutcome.Stopped => FailureDelay,
+                    PublishOutcome.MayHaveMore => TimeSpan.Zero,
+                    PublishOutcome.BrokerFailed => FailureDelay,
                     _ => PollingInterval
                 };
             }
@@ -137,15 +144,13 @@ internal sealed class OutboxPublisher(
         WarehouseDbContext context = scope.ServiceProvider
             .GetRequiredService<WarehouseDbContext>();
 
-        // Served by the filtered index IX_OutboxMessages_Pending.
-        List<OutboxMessage> pending = await context.OutboxMessages
-            .Where(message => message.ProcessedAt == null)
-            .OrderBy(message => message.OccurredAt)
-            .Take(BatchSize)
-            .ToListAsync(cancellationToken);
+        List<OutboxMessage> pending =
+            await FindPublishableAsync(context, cancellationToken);
 
-        PublishOutcome outcome = pending.Count == BatchSize
-            ? PublishOutcome.FullBatch
+        // Publishing a message frees the next one of its order, so after
+        // any message the outbox is read again at once.
+        PublishOutcome outcome = pending.Count > 0
+            ? PublishOutcome.MayHaveMore
             : PublishOutcome.Done;
 
         foreach (OutboxMessage message in pending)
@@ -159,8 +164,19 @@ internal sealed class OutboxPublisher(
             catch (Exception exception)
                 when (exception is not OperationCanceledException)
             {
+                // Even if the broker is to blame: a message that makes the
+                // broker close the channel must wait its turn too, or it
+                // would be the first one again, forever.
                 RecordFailure(message, exception);
-                outcome = PublishOutcome.Stopped;
+
+                // The channel still works: only this message failed, and
+                // the other orders go on.
+                if (channel.IsOpen)
+                {
+                    continue;
+                }
+
+                outcome = PublishOutcome.BrokerFailed;
                 break;
             }
         }
@@ -170,6 +186,34 @@ internal sealed class OutboxPublisher(
         // be marked even while the service stops.
         await context.SaveChangesAsync(CancellationToken.None);
         return outcome;
+    }
+
+    // The oldest pending message of each order, if its time has come.
+    // Why only the oldest: the order's next messages must wait for it, or
+    // they would be published out of order.
+    // Why the messages waiting for their next attempt are left out: they
+    // would fill the batch, and the other orders would wait behind them.
+    private async Task<List<OutboxMessage>> FindPublishableAsync(
+        WarehouseDbContext context,
+        CancellationToken cancellationToken)
+    {
+        DateTime now = timeProvider.GetUtcNow().UtcDateTime;
+
+        // Served by the filtered indexes IX_OutboxMessages_Pending (the
+        // oldest first) and IX_OutboxMessages_PendingByOrder (is there an
+        // earlier one?).
+        List<OutboxMessage> publishable = await context.OutboxMessages
+            .Where(message => message.ProcessedAt == null
+                && (message.NextAttemptAt == null
+                    || message.NextAttemptAt <= now)
+                && !context.OutboxMessages.Any(
+                    earlier => earlier.ProcessedAt == null
+                        && earlier.OrderId == message.OrderId
+                        && earlier.OccurredAt < message.OccurredAt))
+            .OrderBy(message => message.OccurredAt)
+            .Take(BatchSize)
+            .ToListAsync(cancellationToken);
+        return publishable;
     }
 
     private static async Task PublishAsync(
@@ -218,13 +262,30 @@ internal sealed class OutboxPublisher(
             ? error[..LastErrorMaxLength]
             : error;
 
+        TimeSpan delay = RetryDelayAfter(message.Attempts);
+        DateTime now = timeProvider.GetUtcNow().UtcDateTime;
+        message.NextAttemptAt = now + delay;
+
         logger.LogWarning(
-            "Outbox message {MessageId} ({Type}) was not published, attempt "
-                + "{Attempts}: {Error}",
+            "Outbox message {MessageId} ({Type}) of order {OrderId} was not "
+                + "published, attempt {Attempts}; it will be tried again in "
+                + "{Delay}: {Error}",
             message.Id,
             message.Type,
+            message.OrderId,
             message.Attempts,
+            delay,
             exception.Message);
+    }
+
+    // Doubles after each failure, up to the maximum.
+    private static TimeSpan RetryDelayAfter(int attempts)
+    {
+        double factor = Math.Pow(2, attempts - 1);
+        double seconds = FirstRetryDelay.TotalSeconds * factor;
+        double limited = Math.Min(seconds, MaxRetryDelay.TotalSeconds);
+        TimeSpan delay = TimeSpan.FromSeconds(limited);
+        return delay;
     }
 
     private static async Task DisposeAsync(IChannel? channel)
@@ -251,13 +312,13 @@ internal sealed class OutboxPublisher(
 
     private enum PublishOutcome
     {
-        // Fewer than a batch: the outbox is empty for now.
+        // Nothing to publish now.
         Done,
 
-        // A full batch: more may be waiting.
-        FullBatch,
+        // Something was read: more may be waiting.
+        MayHaveMore,
 
-        // A message failed: the rest of the batch waits.
-        Stopped
+        // The broker closed the channel: the rest of the batch waits.
+        BrokerFailed
     }
 }

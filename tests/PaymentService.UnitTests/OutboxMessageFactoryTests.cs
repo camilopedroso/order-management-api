@@ -25,6 +25,7 @@ public sealed class OutboxMessageFactoryTests
 
         // Assert
         row.Type.Should().Be("PaymentApproved");
+        row.OrderId.Should().Be("ORD-10001");
         row.OccurredAt.Should().Be(ProcessedAt);
         row.ProcessedAt.Should().BeNull();
         row.Content.Should().Be("""{"orderId":"ORD-10001"}""");

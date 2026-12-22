@@ -248,6 +248,11 @@ saved as a row, in the same transaction as the order. A background worker
 (the *relay*) publishes the pending rows, oldest first, and marks each one
 only after RabbitMQ confirms it stored the message.
 
+A message that cannot be published is tried again later, with a growing
+wait (5 to 30 seconds). Until then, only the next messages of **the same
+order** wait behind it, so a cancel never overtakes its confirmation. The
+other orders go on as usual.
+
 **Inbox: no message is applied twice.** If the relay stops after publishing
 and before marking, it publishes the message again. The consumer therefore
 saves the id of each message in the same transaction as the change it

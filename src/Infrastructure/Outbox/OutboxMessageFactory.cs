@@ -35,24 +35,24 @@ internal static class OutboxMessageFactory
                     string orderId = FormatOrderId(created.OrderId);
                     OrderCreatedMessage message = new(
                         orderId, created.CustomerId, created.TotalAmount);
-                    OutboxMessage row =
-                        ToRow("OrderCreated", message, occurredAt);
+                    OutboxMessage row = ToRow(
+                        "OrderCreated", orderId, message, occurredAt);
                     return row;
                 }
             case OrderConfirmedDomainEvent confirmed:
                 {
                     string orderId = FormatOrderId(confirmed.OrderId);
                     OrderConfirmedMessage message = new(orderId);
-                    OutboxMessage row =
-                        ToRow("OrderConfirmed", message, occurredAt);
+                    OutboxMessage row = ToRow(
+                        "OrderConfirmed", orderId, message, occurredAt);
                     return row;
                 }
             case OrderCancelledDomainEvent cancelled:
                 {
                     string orderId = FormatOrderId(cancelled.OrderId);
                     OrderCancelledMessage message = new(orderId);
-                    OutboxMessage row =
-                        ToRow("OrderCancelled", message, occurredAt);
+                    OutboxMessage row = ToRow(
+                        "OrderCancelled", orderId, message, occurredAt);
                     return row;
                 }
             default:
@@ -75,6 +75,7 @@ internal static class OutboxMessageFactory
 
     private static OutboxMessage ToRow<TMessage>(
         string type,
+        string orderId,
         TMessage message,
         DateTime occurredAt)
     {
@@ -82,6 +83,7 @@ internal static class OutboxMessageFactory
         OutboxMessage row = new()
         {
             Type = type,
+            OrderId = orderId,
             Content = content,
             OccurredAt = occurredAt
         };

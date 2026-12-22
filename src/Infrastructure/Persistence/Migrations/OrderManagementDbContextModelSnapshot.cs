@@ -64,8 +64,17 @@ namespace OrderManagement.Infrastructure.Persistence.Migrations
                     b.Property<string>("LastError")
                         .HasColumnType("nvarchar(max)");
 
+                    b.Property<DateTime?>("NextAttemptAt")
+                        .HasColumnType("datetime2");
+
                     b.Property<DateTime>("OccurredAt")
                         .HasColumnType("datetime2");
+
+                    b.Property<string>("OrderId")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(32)");
 
                     b.Property<DateTime?>("ProcessedAt")
                         .HasColumnType("datetime2");
@@ -81,6 +90,9 @@ namespace OrderManagement.Infrastructure.Persistence.Migrations
                     SqlServerKeyBuilderExtensions.IsClustered(b.HasKey("Id"), false);
 
                     b.HasIndex(new[] { "OccurredAt" }, "IX_OutboxMessages_Pending")
+                        .HasFilter("[ProcessedAt] IS NULL");
+
+                    b.HasIndex(new[] { "OrderId", "OccurredAt" }, "IX_OutboxMessages_PendingByOrder")
                         .HasFilter("[ProcessedAt] IS NULL");
 
                     b.HasIndex(new[] { "OccurredAt" }, "IX_OutboxMessages_Time");

@@ -34,6 +34,13 @@ internal sealed class OutboxMessage
     /// </summary>
     public required string Type { get; init; }
 
+    /// <summary>
+    ///     The order the message is about (ORD-10001). The relay publishes
+    ///     the messages of one order in sequence; those of different orders
+    ///     do not wait for each other.
+    /// </summary>
+    public required string OrderId { get; init; }
+
     /// <summary>The message in JSON, exactly as it will be published.</summary>
     public required string Content { get; init; }
 
@@ -43,8 +50,14 @@ internal sealed class OutboxMessage
     /// <summary>When the relay published it; null while pending.</summary>
     public DateTime? ProcessedAt { get; set; }
 
-    /// <summary>How many times the relay tried to publish it.</summary>
+    /// <summary>How many times the relay failed to publish it.</summary>
     public int Attempts { get; set; }
+
+    /// <summary>
+    ///     When the relay may try it again, in UTC; null before the first
+    ///     failure.
+    /// </summary>
+    public DateTime? NextAttemptAt { get; set; }
 
     /// <summary>The last failure, kept for diagnosis.</summary>
     public string? LastError { get; set; }

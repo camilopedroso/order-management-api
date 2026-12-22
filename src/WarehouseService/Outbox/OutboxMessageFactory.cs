@@ -36,6 +36,7 @@ internal static class OutboxMessageFactory
         OutboxMessage row = new()
         {
             Type = "OrderShipped",
+            OrderId = shipment.OrderId,
             Content = content,
             OccurredAt = shipment.ShippedAt!.Value
         };

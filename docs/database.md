@@ -107,10 +107,12 @@ erDiagram
     OutboxMessages {
         uniqueidentifier Id PK "becomes the MessageId"
         varchar(100) Type "OrderCreated"
+        varchar(32) OrderId "ORD-10001"
         nvarchar(max) Content "JSON"
         datetime2 OccurredAt
         datetime2 ProcessedAt "null while pending"
         int Attempts "failed ones"
+        datetime2 NextAttemptAt "null before a failure"
         nvarchar(max) LastError
     }
     ProcessedMessages {
@@ -137,8 +139,9 @@ Besides the primary keys, each index exists for a specific query or rule:
 | `Shipments` | `OrderId` (unique) | One shipment per order. |
 | `Shipments` | `ReadyAt`, only where `Status = 'Preparing'` | Finds the shipments ready to leave. |
 | `OutboxMessages` | `OccurredAt`, only where `ProcessedAt IS NULL` | Finds the pending messages, oldest first. |
+| `OutboxMessages` | `OrderId, OccurredAt`, only where `ProcessedAt IS NULL` | Tells whether an order has an earlier message still pending, which must be published first. |
 
-**Filtered indexes.** The last two contain only the rows still waiting for
+**Filtered indexes.** The last three contain only the rows still waiting for
 something. Those queries run every second, and their indexes stay small
 however many orders were already shipped or messages published.
 

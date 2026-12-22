@@ -27,7 +27,7 @@ internal static class OutboxMessageFactory
                 {
                     PaymentApprovedMessage message = new(payment.OrderId);
                     OutboxMessage row = ToRow(
-                        "PaymentApproved", message, payment.ProcessedAt);
+                        "PaymentApproved", message, payment);
                     return row;
                 }
             case PaymentStatus.Rejected:
@@ -35,7 +35,7 @@ internal static class OutboxMessageFactory
                     PaymentRejectedMessage message =
                         new(payment.OrderId, payment.Reason!);
                     OutboxMessage row = ToRow(
-                        "PaymentRejected", message, payment.ProcessedAt);
+                        "PaymentRejected", message, payment);
                     return row;
                 }
             default:
@@ -52,14 +52,15 @@ internal static class OutboxMessageFactory
     private static OutboxMessage ToRow<TMessage>(
         string type,
         TMessage message,
-        DateTime occurredAt)
+        Payment payment)
     {
         string content = JsonSerializer.Serialize(message, JsonOptions);
         OutboxMessage row = new()
         {
             Type = type,
+            OrderId = payment.OrderId,
             Content = content,
-            OccurredAt = occurredAt
+            OccurredAt = payment.ProcessedAt
         };
 
         return row;

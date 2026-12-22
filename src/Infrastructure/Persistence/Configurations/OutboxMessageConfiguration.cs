@@ -10,6 +10,9 @@ internal sealed class OutboxMessageConfiguration
     // The longest message name, with room to spare.
     internal const int TypeMaxLength = 100;
 
+    // Room for ORD- followed by any bigint.
+    internal const int OrderIdMaxLength = 32;
+
     public void Configure(EntityTypeBuilder<OutboxMessage> builder)
     {
         builder.ToTable("OutboxMessages", Schemas.Messaging);
@@ -30,6 +33,11 @@ internal sealed class OutboxMessageConfiguration
             .IsUnicode(false)
             .IsRequired();
 
+        builder.Property(message => message.OrderId)
+            .HasMaxLength(OrderIdMaxLength)
+            .IsUnicode(false)
+            .IsRequired();
+
         builder.Property(message => message.Content).IsRequired();
 
         // For the relay's query, "the oldest pending messages": only the
@@ -38,6 +46,14 @@ internal sealed class OutboxMessageConfiguration
         builder
             .HasIndex(
                 message => message.OccurredAt, "IX_OutboxMessages_Pending")
+            .HasFilter("[ProcessedAt] IS NULL");
+
+        // For the other half of the same query, "does this order have an
+        // earlier pending message?". Only the pending rows here too.
+        builder
+            .HasIndex(
+                message => new { message.OrderId, message.OccurredAt },
+                "IX_OutboxMessages_PendingByOrder")
             .HasFilter("[ProcessedAt] IS NULL");
     }
 }

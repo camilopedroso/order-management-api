@@ -109,6 +109,68 @@ public sealed class MessagingTests(
     }
 
     [Fact]
+    public async Task Relay_goes_on_past_the_stuck_messages_of_other_orders()
+    {
+        // Arrange: more stuck messages than a batch holds (50), all older
+        // than the new order's. No queue is bound to order.confirmed, as
+        // when the warehouse service was never started.
+        await AddStuckConfirmationsAsync(count: 60);
+        OrderId orderId = await PlaceOrderAsync();
+        await using MessagingTestHost host = await CreateHostAsync();
+        string probe = await host.BindProbeQueueAsync(
+            MessagingTopology.OrdersExchange, "order.created");
+
+        // Act
+        await host.StartWorkersAsync();
+        BasicGetResult received = await host.GetAsync(probe);
+
+        // Assert: the new order got through; the others still wait.
+        string body = Encoding.UTF8.GetString(received.Body.Span);
+        body.Should().Contain(orderId.ToString());
+        int confirmations = await CountPendingRowsAsync("OrderConfirmed");
+        confirmations.Should().Be(60);
+    }
+
+    [Fact]
+    public async Task Relay_never_publishes_an_order_out_of_sequence()
+    {
+        // Arrange: an order confirmed and then cancelled. Only the cancel
+        // has a queue, so the relay could publish it first.
+        const string orderId = "ORD-20001";
+        DateTime confirmedAt = TestDatabase.Now.UtcDateTime;
+        DateTime cancelledAt = confirmedAt.AddSeconds(1);
+        OutboxMessage confirmed =
+            CreateRow("OrderConfirmed", orderId, confirmedAt);
+        OutboxMessage cancelled =
+            CreateRow("OrderCancelled", orderId, cancelledAt);
+        await AddOutboxRowsAsync([confirmed, cancelled]);
+        await using MessagingTestHost host = await CreateHostAsync();
+        string cancels = await host.BindProbeQueueAsync(
+            MessagingTopology.OrdersExchange, "order.cancelled");
+
+        // Act: two failures, so the relay had its chances to skip ahead.
+        await host.StartWorkersAsync();
+        await MessagingTestHost.WaitUntilAsync(HasFailedTwiceAsync);
+        OutboxMessage waiting = await SingleOutboxRowAsync("OrderCancelled");
+        string confirmations = await host.BindProbeQueueAsync(
+            MessagingTopology.OrdersExchange, "order.confirmed");
+        await host.GetAsync(confirmations);
+        await host.GetAsync(cancels);
+
+        // Assert: not even tried while the first one was stuck, and both
+        // published, in sequence, once there was a queue.
+        waiting.ProcessedAt.Should().BeNull();
+        waiting.Attempts.Should().Be(0);
+
+        async Task<bool> HasFailedTwiceAsync()
+        {
+            OutboxMessage row = await SingleOutboxRowAsync("OrderConfirmed");
+            bool failedTwice = row.Attempts >= 2;
+            return failedTwice;
+        }
+    }
+
+    [Fact]
     public async Task PaymentApproved_confirms_the_order_once()
     {
         // Arrange
@@ -294,6 +356,58 @@ public sealed class MessagingTests(
         OutboxMessage row = await context.OutboxMessages
             .SingleAsync(message => message.Type == type);
         return row;
+    }
+
+    private async Task AddStuckConfirmationsAsync(int count)
+    {
+        // Older than any order the test places.
+        DateTime start = TestDatabase.Now.UtcDateTime.AddHours(-1);
+        List<OutboxMessage> rows = [];
+        for (int index = 0; index < count; index++)
+        {
+            string orderId = $"ORD-{20001 + index}";
+            DateTime occurredAt = start.AddSeconds(index);
+            OutboxMessage row =
+                CreateRow("OrderConfirmed", orderId, occurredAt);
+            rows.Add(row);
+        }
+
+        await AddOutboxRowsAsync(rows);
+    }
+
+    private async Task AddOutboxRowsAsync(List<OutboxMessage> rows)
+    {
+        await using OrderManagementDbContext context =
+            _database.CreateContext();
+        context.OutboxMessages.AddRange(rows);
+        await context.SaveChangesAsync();
+    }
+
+    private static OutboxMessage CreateRow(
+        string type,
+        string orderId,
+        DateTime occurredAt)
+    {
+        var message = new { orderId };
+        string content = MessagingTestHost.ToJson(message);
+        OutboxMessage row = new()
+        {
+            Type = type,
+            OrderId = orderId,
+            Content = content,
+            OccurredAt = occurredAt
+        };
+
+        return row;
+    }
+
+    private async Task<int> CountPendingRowsAsync(string type)
+    {
+        await using OrderManagementDbContext context =
+            _database.CreateContext();
+        int count = await context.OutboxMessages.CountAsync(
+            message => message.Type == type && message.ProcessedAt == null);
+        return count;
     }
 
     private async Task<int> CountOutboxRowsAsync(string type)
