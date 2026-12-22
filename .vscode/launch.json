@@ -3,6 +3,10 @@
   // RabbitMQ in Docker, then the orders API, the payment service and the
   // warehouse service in the debugger, with breakpoints in all three.
   // Stopping one stops the others.
+  // The services also run in containers (docker compose up --build). Stop
+  // those before F5, or the two will compete for the same ports and
+  // messages:
+  // docker compose stop api payment warehouse
   // Each service can also be debugged alone; then the infrastructure must
   // already be up (docker compose up -d --wait sqlserver rabbitmq).
   // In Development, each service creates or updates its own database at

@@ -10,6 +10,8 @@
 #  the payment service and the warehouse service. Or, by hand:
 #    docker compose up -d --wait sqlserver rabbitmq
 #    dotnet run --project src/Api
+#  Or, without the .NET SDK, everything in Docker:
+#    docker compose up --build
 #  Without RabbitMQ, the API still answers every request below; only the
 #  messages wait (see section 9).
 #  In Development, the API creates the database and its five products

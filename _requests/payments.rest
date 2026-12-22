@@ -17,6 +17,8 @@
 #    dotnet run --project src/Api
 #    dotnet run --project src/PaymentService
 #    dotnet run --project src/WarehouseService
+#  Or, without the .NET SDK, everything in Docker:
+#    docker compose up --build
 #  Without the warehouse service, the confirmed orders below stay
 #  Confirmed; with it, they become Shipped 15 seconds later (see
 #  _requests/warehouse.rest).

@@ -59,16 +59,6 @@ public static class DependencyInjection
         }
     }
 
-    /// <summary>
-    ///     Applies the pending migrations, creating the database and its
-    ///     seed when it does not exist.
-    /// </summary>
-    /// <remarks>
-    ///     Where it is used: at the API's startup, in Development only.
-    ///     Why not in production: there, a schema change is a deliberate
-    ///     step of the deployment, reviewed before it runs, and not a side
-    ///     effect of starting an instance.
-    /// </remarks>
     // RabbitMQ: the outbox relay and the consumers of the payment and
     // warehouse messages, both running in the background of the API.
     private static void AddMessaging(IServiceCollection services)
@@ -83,6 +73,16 @@ public static class DependencyInjection
         services.AddHostedService<MessageConsumerHost>();
     }
 
+    /// <summary>
+    ///     Applies the pending migrations, creating the database and its
+    ///     seed when it does not exist.
+    /// </summary>
+    /// <remarks>
+    ///     Where it is used: at the API's startup, in Development only.
+    ///     Why not in production: there, a schema change is a deliberate
+    ///     step of the deployment, reviewed before it runs, and not a side
+    ///     effect of starting an instance.
+    /// </remarks>
     public static async Task MigrateDatabaseAsync(
         this IServiceProvider services)
     {

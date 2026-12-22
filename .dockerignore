@@ -1,0 +1,16 @@
+# What the image builds do not need: the context stays small, and the bin
+# and obj folders of this machine do not mix with the container's own.
+**/bin/
+**/obj/
+.git/
+.vs/
+.vscode/
+.idea/
+_requests/
+docs/
+scripts/
+tests/
+*.md
+compose.yaml
+**/Dockerfile
+.dockerignore

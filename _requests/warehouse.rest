@@ -18,6 +18,8 @@
 #    dotnet run --project src/Api
 #    dotnet run --project src/PaymentService
 #    dotnet run --project src/WarehouseService
+#  Or, without the .NET SDK, everything in Docker:
+#    docker compose up --build
 #  In Development, the warehouse service creates its own database,
 #  Warehouse, when it starts.
 #

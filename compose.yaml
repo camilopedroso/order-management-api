@@ -1,15 +1,26 @@
-# The infrastructure the services need on a developer's machine: SQL Server
-# and RabbitMQ, on the ports and with the password of the
-# appsettings.Development.json files. Each service creates its own database
-# in the same SQL Server: OrderManagement, Payments and Warehouse.
+# The whole system on one machine: SQL Server, RabbitMQ and the three
+# services. For development and evaluation, not for production: the
+# passwords are in this file, and the services run in the Development
+# environment.
 #
-# Started by F5 in VS Code ("All services", in .vscode/launch.json), or by
-# hand:
+# Everything in Docker, with one command:
+#   docker compose up --build
+# Then open Swagger UI, at http://localhost:5080/swagger, or follow the
+# files in _requests/.
+#
+# Only the infrastructure, to run the services outside Docker:
 #   docker compose up -d --wait sqlserver rabbitmq
-# The services themselves run in the debugger, outside Docker.
+# F5 in VS Code ("All services", in .vscode/launch.json) runs this command
+# and starts the services in the debugger.
 #
-# The volumes keep the databases and the queues between restarts;
-# "docker compose down -v" erases them.
+# One way at a time: before F5, stop the containers of the services.
+#   docker compose stop api payment warehouse
+# Otherwise, ports 5080 and 5081 are already taken, and two warehouse
+# services compete for the same messages.
+#
+# Each service creates its own database in the same SQL Server:
+# OrderManagement, Payments and Warehouse. The volumes keep the databases
+# and the queues between restarts; "docker compose down -v" erases them.
 
 name: order-management
 
@@ -55,6 +66,73 @@ services:
       timeout: 5s
       retries: 20
       start_period: 10s
+
+  # The orders API, with its outbox relay and its consumers.
+  api:
+    build:
+      context: .
+      dockerfile: src/Api/Dockerfile
+    environment:
+      # Why Development: only there does the API create its database, with
+      # the products, at startup, and offer Swagger UI and the token
+      # endpoint.
+      ASPNETCORE_ENVIRONMENT: Development
+      # The same settings as appsettings.Development.json, except for the
+      # hosts: inside the compose network, each container is reached by its
+      # service name. The environment variables win over the file.
+      ConnectionStrings__OrderManagement: >-
+        Server=sqlserver,1433;Database=OrderManagement;User Id=sa;
+        Password=OrderManagement_Dev1!;TrustServerCertificate=True
+      ConnectionStrings__RabbitMq: "amqp://guest:guest@rabbitmq:5672"
+    ports:
+      # The same port as F5 and dotnet run, so the files in _requests/ work
+      # either way.
+      - "5080:8080"
+    # The service creates its database at startup, so SQL Server must
+    # already accept connections.
+    depends_on:
+      sqlserver:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+
+  # The simulated payment provider. Development also brings its
+  # /api/simulation endpoints (_requests/payments.rest).
+  payment:
+    build:
+      context: .
+      dockerfile: src/PaymentService/Dockerfile
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development
+      ConnectionStrings__Payments: >-
+        Server=sqlserver,1433;Database=Payments;User Id=sa;
+        Password=OrderManagement_Dev1!;TrustServerCertificate=True
+      ConnectionStrings__RabbitMq: "amqp://guest:guest@rabbitmq:5672"
+    ports:
+      - "5081:8080"
+    depends_on:
+      sqlserver:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+
+  # The simulated warehouse: a worker with no HTTP endpoint, so no port.
+  warehouse:
+    build:
+      context: .
+      dockerfile: src/WarehouseService/Dockerfile
+    environment:
+      # DOTNET_, not ASPNETCORE_: it is not a web application.
+      DOTNET_ENVIRONMENT: Development
+      ConnectionStrings__Warehouse: >-
+        Server=sqlserver,1433;Database=Warehouse;User Id=sa;
+        Password=OrderManagement_Dev1!;TrustServerCertificate=True
+      ConnectionStrings__RabbitMq: "amqp://guest:guest@rabbitmq:5672"
+    depends_on:
+      sqlserver:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
 
 volumes:
   sqlserver-data:
