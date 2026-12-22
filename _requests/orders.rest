@@ -229,9 +229,9 @@ Authorization: Bearer {{login.response.body.accessToken}}
 #   No Retry-After header: retrying will not help until the stock is
 #   replenished (scripts/restock.sql). Nothing is reserved: the order is all
 #   or nothing.
-#   The other 409, Concurrency.Conflict (another request changed the same
-#   stock at the same moment), comes with Retry-After: 1, and the client may
-#   retry it with the same Idempotency-Key.
+#   The other 409, Concurrency.Conflict (other orders took the last units at
+#   the same moment), comes with Retry-After: 1, and the client may retry it
+#   with the same Idempotency-Key.
 POST {{api}}/orders
 Authorization: Bearer {{login.response.body.accessToken}}
 Content-Type: application/json

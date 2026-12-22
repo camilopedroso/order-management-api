@@ -104,7 +104,7 @@ public class OrderPersistenceTests(SqlServerFixture sqlServer)
 
     [Fact]
     [Trait("Category", "Persistence")]
-    public async Task A_Stale_Stock_Should_Be_A_Concurrency_Conflict()
+    public async Task Two_Orders_For_The_Same_Product_Should_Both_Save()
     {
         // Arrange: two requests read TEST-001 with 10 units, both reserve.
         await using TestScope first = _database.CreateScope();
@@ -113,14 +113,92 @@ public class OrderPersistenceTests(SqlServerFixture sqlServer)
             "key-1", [new RequestedItem("TEST-001", 2)], _database.Clock);
         await second.PlaceAsync(
             "key-2", [new RequestedItem("TEST-001", 3)], _database.Clock);
+
+        // Act
+        await first.UnitOfWork.SaveChangesAsync(default);
+        await second.UnitOfWork.SaveChangesAsync(default);
+
+        // Assert: both were subtracted, though the second one read the
+        // stock before the first save.
+        (await _database.StockOfAsync("TEST-001")).Should().Be(5);
+    }
+
+    [Fact]
+    [Trait("Category", "Persistence")]
+    public async Task The_Last_Units_Should_Go_To_Only_One_Order()
+    {
+        // Arrange: each one takes 6 of the 10 units; TEST-002 has enough
+        // for both.
+        RequestedItem[] items =
+        [
+            new RequestedItem("TEST-002", 1),
+            new RequestedItem("TEST-001", 6)
+        ];
+        await using TestScope first = _database.CreateScope();
+        await using TestScope second = _database.CreateScope();
+        await first.PlaceAsync("key-1", items, _database.Clock);
+        await second.PlaceAsync("key-2", items, _database.Clock);
         await first.UnitOfWork.SaveChangesAsync(default);
 
-        // Act: the second one saves a stock read before the first save.
+        // Act
         Func<Task> save = () => second.UnitOfWork.SaveChangesAsync(default);
 
-        // Assert: refused, so the first reservation is not overwritten.
+        // Assert: nothing of the second one was saved, not even the order
+        // and the message, which are written before the stock.
         await save.Should().ThrowAsync<ConcurrencyConflictException>();
-        (await _database.StockOfAsync("TEST-001")).Should().Be(8);
+        (await _database.StockOfAsync("TEST-001")).Should().Be(4);
+        (await _database.StockOfAsync("TEST-002")).Should().Be(4);
+        await using TestScope check = _database.CreateScope();
+        (await check.Context.Orders.CountAsync()).Should().Be(1);
+        (await check.Context.OutboxMessages.CountAsync()).Should().Be(1);
+    }
+
+    [Fact]
+    [Trait("Category", "Persistence")]
+    public async Task Simultaneous_Orders_Should_Never_Oversell()
+    {
+        // Arrange: 20 orders for 10 units, all with the stock already read.
+        // Half of them list the products in the opposite order, which could
+        // cause a deadlock if the stock were updated in that order.
+        await _database.AddProductAsync("TEST-003", 10.00m, stock: 100);
+        List<TestScope> scopes = [];
+        for (int index = 0; index < 20; index++)
+        {
+            RequestedItem scarce = new("TEST-001", 1);
+            RequestedItem plentiful = new("TEST-003", 1);
+            RequestedItem[] items = index % 2 == 0
+                ? [scarce, plentiful]
+                : [plentiful, scarce];
+            TestScope scope = _database.CreateScope();
+            await scope.PlaceAsync($"key-{index}", items, _database.Clock);
+            scopes.Add(scope);
+        }
+
+        // Act: all of them save at once.
+        List<Task<bool>> saves = [.. scopes.Select(TrySaveAsync)];
+        bool[] saved = await Task.WhenAll(saves);
+
+        // Assert: exactly the 10 that fit, and no unit lost or invented.
+        saved.Count(wasSaved => wasSaved).Should().Be(10);
+        (await _database.StockOfAsync("TEST-001")).Should().Be(0);
+        (await _database.StockOfAsync("TEST-003")).Should().Be(90);
+        foreach (TestScope scope in scopes)
+        {
+            await scope.DisposeAsync();
+        }
+
+        static async Task<bool> TrySaveAsync(TestScope scope)
+        {
+            try
+            {
+                await scope.UnitOfWork.SaveChangesAsync(default);
+                return true;
+            }
+            catch (ConcurrencyConflictException)
+            {
+                return false;
+            }
+        }
     }
 
     [Fact]

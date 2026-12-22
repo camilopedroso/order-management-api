@@ -205,12 +205,6 @@ namespace OrderManagement.Infrastructure.Persistence.Migrations
                         .HasPrecision(18, 2)
                         .HasColumnType("decimal(18,2)");
 
-                    b.Property<byte[]>("RowVersion")
-                        .IsConcurrencyToken()
-                        .IsRequired()
-                        .ValueGeneratedOnAddOrUpdate()
-                        .HasColumnType("rowversion");
-
                     b.Property<int>("StockQuantity")
                         .HasColumnType("int");
 
@@ -227,7 +221,6 @@ namespace OrderManagement.Infrastructure.Persistence.Migrations
                             Id = "PROD-001",
                             Name = "Wireless Mouse",
                             Price = 50.00m,
-                            RowVersion = new byte[0],
                             StockQuantity = 100
                         },
                         new
@@ -235,7 +228,6 @@ namespace OrderManagement.Infrastructure.Persistence.Migrations
                             Id = "PROD-002",
                             Name = "USB-C Keyboard",
                             Price = 50.00m,
-                            RowVersion = new byte[0],
                             StockQuantity = 100
                         },
                         new
@@ -243,7 +235,6 @@ namespace OrderManagement.Infrastructure.Persistence.Migrations
                             Id = "PROD-003",
                             Name = "27-inch Monitor",
                             Price = 1299.90m,
-                            RowVersion = new byte[0],
                             StockQuantity = 100
                         },
                         new
@@ -251,7 +242,6 @@ namespace OrderManagement.Infrastructure.Persistence.Migrations
                             Id = "PROD-004",
                             Name = "Laptop Stand",
                             Price = 89.90m,
-                            RowVersion = new byte[0],
                             StockQuantity = 100
                         },
                         new
@@ -259,7 +249,6 @@ namespace OrderManagement.Infrastructure.Persistence.Migrations
                             Id = "PROD-005",
                             Name = "Noise-Cancelling Headphones",
                             Price = 349.00m,
-                            RowVersion = new byte[0],
                             StockQuantity = 100
                         });
                 });

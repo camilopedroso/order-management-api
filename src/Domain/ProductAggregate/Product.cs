@@ -14,8 +14,8 @@ namespace OrderManagement.Domain.ProductAggregate;
 ///     it, <c>Order.Cancel</c> gives it back), which is why
 ///     <see cref="Reserve"/> and <see cref="Release"/> are internal. When two
 ///     orders reserve the same product at the same time, the database decides
-///     (optimistic concurrency, in the Infrastructure); the domain only keeps
-///     each change valid.
+///     (it subtracts from the current stock, in the Infrastructure); the
+///     domain only keeps each change valid.
 ///     Product ids ignore case: prod-001 and PROD-001 are the same product.
 ///     The id is stored in upper case, so that two products are equal by
 ///     their id as written; lookups by a client's id ignore case (see

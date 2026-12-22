@@ -122,8 +122,8 @@ internal sealed class PaymentDeadlineWorker(
         }
         catch (ConcurrencyConflictException)
         {
-            // The order, or the stock of its products, changed at the same
-            // moment; the next round reads it again.
+            // The order changed at the same moment; the next round reads it
+            // again.
             logger.LogInformation(
                 "Order {OrderId} changed while its payment expired; it will "
                     + "be read again",

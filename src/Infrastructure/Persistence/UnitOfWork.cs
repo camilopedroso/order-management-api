@@ -1,5 +1,6 @@
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using OrderManagement.Application.Common.Exceptions;
 using OrderManagement.Application.Common.Interfaces.Persistence;
 using OrderManagement.Domain.Common.Models;
@@ -35,8 +36,9 @@ internal sealed class UnitOfWork(
         AddNewOrders(added);
 
         List<LoadedOrder> orders = [.. changes.LoadedOrders];
-        List<LoadedProduct> products = [.. changes.LoadedProducts];
-        CopyChanges(orders, products);
+        CopyChanges(orders);
+
+        List<StockChange> stockChanges = FindStockChanges();
 
         // Rows of the outbox, tracked before the save, so the same
         // SaveChanges inserts them with the changes that raised them.
@@ -44,14 +46,12 @@ internal sealed class UnitOfWork(
 
         try
         {
-            // One SaveChanges is one transaction. Transient SQL failures
-            // are retried by EnableRetryOnFailure (see DependencyInjection).
-            await context.SaveChangesAsync(cancellationToken);
+            await SaveInTransactionAsync(stockChanges, cancellationToken);
         }
         catch (DbUpdateConcurrencyException exception)
         {
-            // A row version changed after the row was read: another request
-            // changed the same order or product first. Nothing was saved.
+            // The order's row version changed after it was read: another
+            // request changed the same order first. Nothing was saved.
             throw new ConcurrencyConflictException(
                 exception.Message, exception);
         }
@@ -64,6 +64,103 @@ internal sealed class UnitOfWork(
             throw new UniqueConstraintViolationException(
                 sqlException.Message, exception);
         }
+
+        // Only now is it certain that everything was saved: EF forgets the
+        // pending changes, and the products' stock becomes the saved one.
+        context.ChangeTracker.AcceptAllChanges();
+        foreach (LoadedProduct item in changes.LoadedProducts)
+        {
+            item.SavedStock = item.Product.StockQuantity;
+        }
+    }
+
+    // Everything in one transaction: the tracked rows first, the stock last.
+    // Why the strategy: EnableRetryOnFailure (see DependencyInjection) can
+    // only repeat a transaction that it runs from the beginning.
+    // Why the stock is last: its rows are the ones other orders wait for,
+    // so they stay locked for as short a time as possible. And a repeated
+    // idempotency key is refused before any stock is touched.
+    private async Task SaveInTransactionAsync(
+        List<StockChange> stockChanges,
+        CancellationToken cancellationToken)
+    {
+        IExecutionStrategy strategy =
+            context.Database.CreateExecutionStrategy();
+        await strategy.ExecuteAsync(SaveOnceAsync, cancellationToken);
+
+        async Task SaveOnceAsync(CancellationToken token)
+        {
+            // Disposed without a commit, it rolls everything back.
+            await using IDbContextTransaction transaction =
+                await context.Database.BeginTransactionAsync(token);
+
+            // false: the changes stay pending in EF, so that a second
+            // attempt sends them again.
+            await context.SaveChangesAsync(
+                acceptAllChangesOnSuccess: false, token);
+
+            foreach (StockChange change in stockChanges)
+            {
+                await ApplyAsync(change, token);
+            }
+
+            await transaction.CommitAsync(token);
+        }
+    }
+
+    // UPDATE ... SET StockQuantity = StockQuantity + @change
+    // WHERE Id = @id AND StockQuantity + @change >= 0
+    // Why not save the new value the aggregate calculated: it comes from a
+    // stock read earlier, and would erase what another order took since
+    // then. Here the database adds to the current value, so two orders for
+    // the same product both succeed while there is stock for both.
+    private async Task ApplyAsync(
+        StockChange change,
+        CancellationToken cancellationToken)
+    {
+        string productId = change.ProductId;
+        int units = change.Units;
+
+        int updated = await context.Products
+            .Where(product => product.Id == productId
+                && product.StockQuantity + units >= 0)
+            .ExecuteUpdateAsync(
+                setters => setters.SetProperty(
+                    product => product.StockQuantity,
+                    product => product.StockQuantity + units),
+                cancellationToken);
+
+        // No row: other orders took the units between the read and now.
+        if (updated == 0)
+        {
+            throw new ConcurrencyConflictException(
+                $"The stock of {productId} is no longer enough.");
+        }
+    }
+
+    // How much each loaded product changed since it was read or last saved.
+    // Always in the order of the ids: two orders for the same two products
+    // lock them in the same sequence, so neither holds what the other one
+    // waits for (a deadlock).
+    private List<StockChange> FindStockChanges()
+    {
+        List<StockChange> stockChanges = [];
+        foreach (LoadedProduct item in changes.LoadedProducts)
+        {
+            int units = item.Product.StockQuantity - item.SavedStock;
+            if (units != 0)
+            {
+                StockChange change = new(item.Product.Id, units);
+                stockChanges.Add(change);
+            }
+        }
+
+        List<StockChange> ordered =
+        [
+            .. stockChanges.OrderBy(
+                change => change.ProductId, StringComparer.Ordinal)
+        ];
+        return ordered;
     }
 
     // Each new order goes to EF and, from then on, is tracked like a loaded
@@ -81,18 +178,11 @@ internal sealed class UnitOfWork(
         changes.ClearAdded();
     }
 
-    private static void CopyChanges(
-        List<LoadedOrder> orders,
-        List<LoadedProduct> products)
+    private static void CopyChanges(List<LoadedOrder> orders)
     {
         foreach (LoadedOrder item in orders)
         {
             DataModelMapper.CopyChanges(item.Order, item.Row);
-        }
-
-        foreach (LoadedProduct item in products)
-        {
-            DataModelMapper.CopyChanges(item.Product, item.Row);
         }
     }
 
@@ -118,4 +208,7 @@ internal sealed class UnitOfWork(
             item.Order.ClearDomainEvents();
         }
     }
+
+    // Units is negative for a reservation and positive for a release.
+    private sealed record StockChange(string ProductId, int Units);
 }

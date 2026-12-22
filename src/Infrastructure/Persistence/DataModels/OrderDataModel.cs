@@ -46,9 +46,20 @@ internal sealed class OrderDataModel
     public string RequestHash { get; set; } = string.Empty;
 
     /// <summary>
-    ///     Changed by SQL Server on every update; see the remarks of
-    ///     <see cref="ProductDataModel.RowVersion"/>.
+    ///     A number SQL Server changes on every update of the row
+    ///     (<c>rowversion</c>).
     /// </summary>
+    /// <remarks>
+    ///     Why: optimistic concurrency. EF Core adds
+    ///     <c>WHERE RowVersion = @read</c> to the update; if another request
+    ///     changed the row after it was read, no row matches, and EF throws
+    ///     instead of overwriting the other change.
+    ///     Example: the customer cancels at the moment the payment is
+    ///     approved; both read a Pending order, and only the first save
+    ///     succeeds.
+    ///     Where it is caught: in the <c>UnitOfWork</c>, which turns it into
+    ///     a <c>ConcurrencyConflictException</c>.
+    /// </remarks>
     public byte[] RowVersion { get; set; } = [];
 
     public List<OrderItemDataModel> Items { get; set; } = [];

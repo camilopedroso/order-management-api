@@ -112,17 +112,6 @@ internal static class DataModelMapper
         return product;
     }
 
-    /// <summary>
-    ///     Copies to the stored row everything a loaded product may change;
-    ///     today, only the stock changes (a reservation or a release).
-    /// </summary>
-    public static void CopyChanges(Product product, ProductDataModel row)
-    {
-        row.Name = product.Name;
-        row.Price = product.Price;
-        row.StockQuantity = product.StockQuantity;
-    }
-
     private static OrderItem ToOrderItem(OrderItemDataModel row)
     {
         OrderItem item = OrderItem.Restore(

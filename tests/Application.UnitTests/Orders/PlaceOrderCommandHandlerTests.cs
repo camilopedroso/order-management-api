@@ -170,14 +170,14 @@ public class PlaceOrderCommandHandlerTests
 
     [Fact]
     [Trait("Category", "Command")]
-    public async Task Handle_Should_Return_Conflict_When_The_Stock_Changed()
+    public async Task Handle_Should_Return_Conflict_When_The_Stock_Ran_Out()
     {
         // Arrange
         _unitOfWork
             .Setup(unitOfWork => unitOfWork.SaveChangesAsync(
                 It.IsAny<CancellationToken>()))
             .ThrowsAsync(new ConcurrencyConflictException(
-                "row changed", new InvalidOperationException()));
+                "The stock is no longer enough."));
 
         // Act
         Result<PlacedOrder> result = await _handler.Handle(_command, default);
@@ -185,36 +185,6 @@ public class PlaceOrderCommandHandlerTests
         // Assert
         result.Errors.Should().ContainSingle()
             .Which.Should().Be(ConcurrencyErrors.Conflict);
-    }
-
-    [Fact]
-    [Trait("Category", "Command")]
-    public async Task Handle_Should_Return_The_Twin_When_Its_Stock_Won()
-    {
-        // Arrange: a concurrent request with the same key updated the
-        // stock first, so this one fails on the row version, not on the
-        // unique index.
-        OrderDto winner = ExistingOrder();
-        string sameHash = RequestFingerprint.Compute(_command);
-        _orderQueries
-            .SetupSequence(queries => queries.FindByIdempotencyKeyAsync(
-                TestData.CustomerId,
-                TestData.IdempotencyKey,
-                It.IsAny<CancellationToken>()))
-            .ReturnsAsync((IdempotentOrder?)null)
-            .ReturnsAsync(new IdempotentOrder(winner, sameHash));
-        _unitOfWork
-            .Setup(unitOfWork => unitOfWork.SaveChangesAsync(
-                It.IsAny<CancellationToken>()))
-            .ThrowsAsync(new ConcurrencyConflictException(
-                "row changed", new InvalidOperationException()));
-
-        // Act
-        Result<PlacedOrder> result = await _handler.Handle(_command, default);
-
-        // Assert
-        result.Value.IsReplay.Should().BeTrue();
-        result.Value.Order.Should().Be(winner);
     }
 
     private static OrderDto ExistingOrder()

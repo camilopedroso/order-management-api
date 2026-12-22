@@ -145,15 +145,17 @@ What happens in `POST /api/orders`:
 6. The API answers 201. The payment has not happened yet: the order is
    Pending, and the saga takes over.
 
-Two requests can still collide at step 5. The database decides, and the
-loser saves nothing:
+Two requests can still collide at step 5. The database decides, and a
+request that loses saves nothing:
 
 - **The same request, sent twice:** the unique index on the customer and
   the key lets only one order in, and the other request returns that same
   order.
-- **Two orders for the same product:** the product's `rowversion` changed
-  after it was read, so the second one gets a 409 `Concurrency.Conflict`,
-  and can be sent again with the same key.
+- **Two orders for the last units:** the stock is subtracted in the
+  database, and only if there is enough at that moment. If there is stock for
+  both, both succeed. If not, the second one gets a 409
+  `Concurrency.Conflict`; sent again with the same key, it finds out that
+  there is no stock.
 
 ## The order saga
 

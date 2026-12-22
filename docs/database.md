@@ -39,7 +39,6 @@ erDiagram
         nvarchar(200) Name
         decimal Price
         int StockQuantity "never below 0"
-        rowversion RowVersion
     }
 ```
 
@@ -172,13 +171,30 @@ hand, cannot break them.
 everything that must be true together: the order, the stock and the
 outbox message; or the inbox row, the payment and its answer.
 
-**Two changes at the same time.** `Orders`, `Products` and `Shipments` have
-a `rowversion`, a number SQL Server changes on every update. An update
-only succeeds if the number is still the one that was read; otherwise,
-someone else changed the row first, and nothing is saved. This is
-*optimistic concurrency*: no lock is held between reading and saving, so
-requests do not wait for each other, and the rare conflict is answered with
-a 409 or, for a message, a retry.
+**Two changes at the same time.** There are two techniques, because orders
+and stock are contested in different ways:
+
+- **`Orders` and `Shipments`** have a `rowversion`, a number SQL Server
+  changes on every update. An update only succeeds if the number is still
+  the one that was read; otherwise, someone else changed the row first, and
+  nothing is saved. This is *optimistic concurrency*: no lock is held between
+  reading and saving, and the rare conflict is answered with a 409 or, for a
+  message, a retry.
+- **`Products`** has a single number that many orders change at once, and
+  with a `rowversion` most orders for a popular product would fail, even with
+  plenty of stock. So the database does the arithmetic, in one statement:
+
+  ```sql
+  UPDATE [Catalog].[Products]
+  SET [StockQuantity] = [StockQuantity] - @quantity
+  WHERE [Id] = @id AND [StockQuantity] - @quantity >= 0;
+  ```
+
+  The orders for the same product wait for each other only at the end of the
+  transaction. If no row is updated, the stock ran out, and the whole
+  order is undone. The products of an order are always updated in the order
+  of their ids, so two orders never wait for each other in a circle (a
+  *deadlock*).
 
 ## Money and time
 

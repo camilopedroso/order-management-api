@@ -12,10 +12,10 @@ namespace OrderManagement.Infrastructure.Persistence;
 /// <remarks>
 ///     Why: EF Core tracks data models, not aggregates, so its change
 ///     tracker sees neither the aggregates nor their domain events. This set
-///     keeps them, with the row read for each one.
+///     keeps them, with what was read for each one.
 ///     How it is used: the repositories register what they add and load;
-///     the <c>UnitOfWork</c> copies each aggregate's changes to its row,
-///     takes the events to the outbox and saves.
+///     the <c>UnitOfWork</c> finds what changed in each aggregate, takes
+///     the events to the outbox and saves.
 ///     Lifetime: scoped, so a repository and the unit of work share it
 ///     during one request, and nothing leaks to the next.
 /// </remarks>
@@ -60,9 +60,13 @@ internal sealed class AggregateChangeSet
         _loadedOrders.Add(loaded);
     }
 
-    public void Track(Product product, ProductDataModel row)
+    /// <summary>
+    ///     From here on, what an order reserves or gives back of the
+    ///     product is saved by the next <c>SaveChangesAsync</c>.
+    /// </summary>
+    public void Track(Product product)
     {
-        LoadedProduct loaded = new(product, row);
+        LoadedProduct loaded = new(product);
         _loadedProducts.Add(loaded);
     }
 
@@ -96,5 +100,15 @@ internal sealed record AddedOrder(Order Order, IdempotencyKey Key);
 /// <summary>An order and the row EF tracks for it.</summary>
 internal sealed record LoadedOrder(Order Order, OrderDataModel Row);
 
-/// <summary>A product and the row EF tracks for it.</summary>
-internal sealed record LoadedProduct(Product Product, ProductDataModel Row);
+/// <summary>A product and the stock it had when it was read.</summary>
+/// <remarks>
+///     Why not the row, as for an order: the unit of work does not save the
+///     product's stock, only the difference from this value.
+/// </remarks>
+internal sealed class LoadedProduct(Product product)
+{
+    public Product Product { get; } = product;
+
+    /// <summary>Updated by the unit of work after each save.</summary>
+    public int SavedStock { get; set; } = product.StockQuantity;
+}

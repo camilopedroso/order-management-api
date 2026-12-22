@@ -65,8 +65,8 @@ public sealed class CancelOrderCommandHandler(
         }
         catch (ConcurrencyConflictException)
         {
-            // The order or a product changed after it was read: for
-            // example, the payment was approved at this very moment.
+            // The order changed after it was read: for example, the
+            // payment was approved at this very moment.
             return ConcurrencyErrors.Conflict;
         }
 

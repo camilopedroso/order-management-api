@@ -25,8 +25,6 @@ internal sealed class ProductConfiguration
 
         builder.Property(product => product.Price).HasPrecision(18, 2);
 
-        builder.Property(product => product.RowVersion).IsRowVersion();
-
         // The initial catalog, created by a migration (see ProductSeed).
         IReadOnlyList<ProductDataModel> seed = ProductSeed.Products();
         builder.HasData(seed);

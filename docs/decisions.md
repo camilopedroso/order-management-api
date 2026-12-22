@@ -21,11 +21,9 @@ every product (or to one product) without recreating the database.
 
 - **Why it adds, instead of setting a value:** it can never lower the stock,
   whatever the stock was before.
-- **Why it is safe while the API is running:** the update changes each
-  row's `rowversion`, so an order that read the old stock fails with a 409
-  and the code `Concurrency.Conflict`, instead of overwriting the new stock.
-  The code tells the caller it may retry with the same `Idempotency-Key`,
-  with no risk of a duplicate order.
+- **Why it is safe while the API is running:** the API also adds to and
+  subtracts from the current stock, instead of saving a value it read
+  before, so neither one erases the other's change.
 - **Why a script, and not an endpoint:** a restock endpoint would be a
   feature the assessment does not ask for, and it would need
   administrator authorization. The script stays outside the API.
@@ -38,7 +36,7 @@ knows whether a retry can help:
 
 | Code | When | Retry? |
 |---|---|---|
-| `Concurrency.Conflict` | Another request changed the stock between the read and the save. Nothing was saved. | Yes, with the same `Idempotency-Key`. If the first attempt did save, the retry returns that same order. |
+| `Concurrency.Conflict` | Other orders took the last units between the read and the save. Nothing was saved. | Yes, with the same `Idempotency-Key`. The retry creates the order if units came back, or gets `Product.InsufficientStock` if not. No duplicate is possible. |
 | `Product.InsufficientStock` | There is not enough stock. | No: it fails the same way until someone restocks. |
 
 ## RabbitMQ.Client directly, without MassTransit

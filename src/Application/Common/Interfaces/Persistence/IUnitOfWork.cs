@@ -30,8 +30,8 @@ public interface IUnitOfWork
     ///     A unique index was violated; the transaction was rolled back.
     /// </exception>
     /// <exception cref="ConcurrencyConflictException">
-    ///     A row changed after it was read (optimistic concurrency); the
-    ///     transaction was rolled back.
+    ///     The order changed after it was read, or the stock is no longer
+    ///     enough; the transaction was rolled back.
     /// </exception>
     Task SaveChangesAsync(CancellationToken cancellationToken);
 }

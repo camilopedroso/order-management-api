@@ -6,8 +6,8 @@ using OrderManagement.Infrastructure.Persistence.DataModels;
 namespace OrderManagement.Infrastructure.Persistence.Repositories;
 
 /// <summary>
-///     Loads the products an order needs, tracked, so that the reserved or
-///     released stock is saved with the order.
+///     Loads the products an order needs and registers them, so that the
+///     reserved or released stock is saved with the order.
 /// </summary>
 internal sealed class ProductRepository(
     OrderManagementDbContext context,
@@ -43,14 +43,16 @@ internal sealed class ProductRepository(
 
         // One query for all of them (WHERE Id IN ...). An id that does not
         // exist is simply not returned; the domain reports it.
+        // Not tracked by EF: the unit of work updates the stock itself.
         List<ProductDataModel> rows = await context.Products
+            .AsNoTracking()
             .Where(product => missingIds.Contains(product.Id))
             .ToListAsync(cancellationToken);
 
         foreach (ProductDataModel row in rows)
         {
             Product product = DataModelMapper.ToAggregate(row);
-            changes.Track(product, row);
+            changes.Track(product);
             products.Add(product);
         }
 

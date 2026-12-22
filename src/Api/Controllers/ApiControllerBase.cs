@@ -21,7 +21,7 @@ public abstract class ApiControllerBase : ControllerBase
     /// </summary>
     /// <remarks>
     ///     Why 1 second: the conflict means another request changed the
-    ///     same rows a moment ago; it is usually over within a second.
+    ///     same data a moment ago; it is usually over within a second.
     /// </remarks>
     private const string ConcurrencyRetryAfterSeconds = "1";
 
