@@ -49,12 +49,20 @@ public sealed class PlaceOrderCommandHandler(
     {
         string requestHash = RequestFingerprint.Compute(request);
 
-        Result<PlacedOrder>? previous =
+        // Idempotency: what this check finds, by key and content.
+        // New key: null; the order is created below (201).
+        // Same key, same content: the order already created, with its
+        // current status (200). No second order, no stock reserved twice.
+        // Same key, other content: the error KeyReused (422), because
+        // returning the old order would hide a mistake of the client.
+        // Two requests at the same instant both get null here: the unique
+        // index stops the second one (see the catch below).
+        Result<PlacedOrder>? previousOrder =
             await FindPreviousAsync(request, requestHash, cancellationToken);
 
-        if (previous is not null)
+        if (previousOrder is not null)
         {
-            return previous;
+            return previousOrder;
         }
 
         List<string> productIds =
@@ -63,18 +71,19 @@ public sealed class PlaceOrderCommandHandler(
                 .Select(orderItem => orderItem.ProductId)
                 .Distinct(StringComparer.OrdinalIgnoreCase)
         ];
+        // Loads and tracks the products: SaveChangesAsync saves their stock.
         IReadOnlyList<Product> products = await productRepository
             .GetByIdsAsync(productIds, cancellationToken);
 
         // Taken before Place: the domain has no database. A refused order
         // leaves a gap in the sequence, which is harmless.
         OrderId id = await orderIdGenerator.NextAsync(cancellationToken);
-        DateTimeOffset now = timeProvider.GetUtcNow();
+        DateTimeOffset utcNow = timeProvider.GetUtcNow();
         List<RequestedItem> requestedItems =
             [.. request.Items.Select(ToRequestedItem)];
 
         Result<Order> orderResult = Order.Place(
-            id, request.CustomerId, requestedItems, products, now);
+            id, request.CustomerId, requestedItems, products, utcNow);
 
         if (orderResult.IsError)
         {
@@ -118,8 +127,8 @@ public sealed class PlaceOrderCommandHandler(
             return ConcurrencyErrors.Conflict;
         }
 
-        OrderDto dto = OrderDto.From(order);
-        PlacedOrder pendingOrder = new(dto, IsReplay: false);
+        OrderDto orderDto = OrderDto.From(order);
+        PlacedOrder pendingOrder = new(orderDto, IsReplay: false);
 
         return pendingOrder;
     }
@@ -133,22 +142,22 @@ public sealed class PlaceOrderCommandHandler(
     {
         // Trimmed, as Order.Place stores it.
         string customerId = request.CustomerId.Trim();
-        IdempotentOrder? previous =
+        IdempotentOrder? previousOrder =
             await orderQueries.FindByIdempotencyKeyAsync(
                 customerId, request.IdempotencyKey, cancellationToken);
 
-        if (previous is null)
+        if (previousOrder is null)
         {
             return null;
         }
 
-        if (previous.RequestHash != requestHash)
+        if (previousOrder.RequestHash != requestHash)
         {
             return IdempotencyErrors.KeyReused;
         }
 
         // The order as it is now, which may no longer be Pending.
-        PlacedOrder replay = new(previous.Order, IsReplay: true);
+        PlacedOrder replay = new(previousOrder.Order, IsReplay: true);
         return replay;
     }
 

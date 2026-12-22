@@ -51,7 +51,7 @@ public sealed class RejectOrderPaymentCommandHandler(
 
         await unitOfWork.SaveChangesAsync(cancellationToken);
 
-        OrderDto dto = OrderDto.From(order);
-        return dto;
+        OrderDto orderDto = OrderDto.From(order);
+        return orderDto;
     }
 }

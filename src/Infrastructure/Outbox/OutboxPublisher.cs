@@ -160,8 +160,8 @@ internal sealed class OutboxPublisher(
             try
             {
                 await PublishAsync(channel, message, cancellationToken);
-                DateTime now = timeProvider.GetUtcNow().UtcDateTime;
-                message.ProcessedAt = now;
+                DateTime utcNow = timeProvider.GetUtcNow().UtcDateTime;
+                message.ProcessedAt = utcNow;
             }
             catch (Exception exception)
                 when (exception is not OperationCanceledException)
@@ -199,7 +199,7 @@ internal sealed class OutboxPublisher(
         OrderManagementDbContext context,
         CancellationToken cancellationToken)
     {
-        DateTime now = timeProvider.GetUtcNow().UtcDateTime;
+        DateTime utcNow = timeProvider.GetUtcNow().UtcDateTime;
 
         // Served by the filtered indexes IX_OutboxMessages_Pending (the
         // oldest first) and IX_OutboxMessages_PendingByOrder (is there an
@@ -207,7 +207,7 @@ internal sealed class OutboxPublisher(
         List<OutboxMessage> publishable = await context.OutboxMessages
             .Where(message => message.ProcessedAt == null
                 && (message.NextAttemptAt == null
-                    || message.NextAttemptAt <= now)
+                    || message.NextAttemptAt <= utcNow)
                 && !context.OutboxMessages.Any(
                     earlier => earlier.ProcessedAt == null
                         && earlier.OrderId == message.OrderId
@@ -265,8 +265,8 @@ internal sealed class OutboxPublisher(
             : error;
 
         TimeSpan delay = RetryDelayAfter(message.Attempts);
-        DateTime now = timeProvider.GetUtcNow().UtcDateTime;
-        message.NextAttemptAt = now + delay;
+        DateTime utcNow = timeProvider.GetUtcNow().UtcDateTime;
+        message.NextAttemptAt = utcNow + delay;
 
         logger.LogWarning(
             "Outbox message {MessageId} ({Type}) of order {OrderId} was not "

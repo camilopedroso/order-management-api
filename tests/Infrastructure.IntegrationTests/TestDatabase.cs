@@ -50,19 +50,19 @@ internal sealed class TestDatabase(SqlServerFixture sqlServer)
 
     /// <summary>
     ///     What one request gets from the container: a context, and the
-    ///     repositories and unit of work sharing one change set.
+    ///     repositories and unit of work sharing one tracker.
     /// </summary>
     public TestScope CreateScope()
     {
         OrderManagementDbContext context = CreateContext();
-        AggregateChangeSet changes = new();
+        DomainObjectTracker tracker = new();
 
         TestScope scope = new(
             context,
-            new OrderRepository(context, changes),
-            new ProductRepository(context, changes),
+            new OrderRepository(context, tracker),
+            new ProductRepository(context, tracker),
             new OrderIdGenerator(context),
-            new UnitOfWork(context, changes, Clock),
+            new UnitOfWork(context, tracker, Clock),
             new OrderQueries(context));
         return scope;
     }
@@ -92,7 +92,7 @@ internal sealed class TestDatabase(SqlServerFixture sqlServer)
         return order.Id;
     }
 
-    /// <summary>The stock as stored, read without any change set.</summary>
+    /// <summary>The stock as stored, read without any tracker.</summary>
     public async Task<int> StockOfAsync(string productId)
     {
         await using OrderManagementDbContext context = CreateContext();
@@ -130,10 +130,10 @@ internal sealed record TestScope(
         IReadOnlyList<Product> products =
             await Products.GetByIdsAsync(productIds, default);
         OrderId id = await IdGenerator.NextAsync(default);
-        DateTimeOffset now = clock.GetUtcNow();
+        DateTimeOffset utcNow = clock.GetUtcNow();
 
         Order order = Order
-            .Place(id, TestDatabase.CustomerId, orderItems, products, now)
+            .Place(id, TestDatabase.CustomerId, orderItems, products, utcNow)
             .Value;
         IdempotencyKey key = new(idempotencyKey, RequestHash);
         Orders.Add(order, key);

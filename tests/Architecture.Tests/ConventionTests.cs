@@ -33,8 +33,8 @@ public class ConventionTests
     /// <remarks>
     ///     Why: the API should reach the database only through the
     ///     interfaces. A public repository could be created or injected by
-    ///     its concrete type, skipping the change set shared with the unit
-    ///     of work.
+    ///     its concrete type, skipping the tracker shared with the unit of
+    ///     work.
     /// </remarks>
     [Theory]
     [Trait("Category", "Architecture")]

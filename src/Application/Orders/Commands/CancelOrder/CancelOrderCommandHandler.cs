@@ -70,7 +70,7 @@ public sealed class CancelOrderCommandHandler(
             return ConcurrencyErrors.Conflict;
         }
 
-        OrderDto dto = OrderDto.From(order);
-        return dto;
+        OrderDto orderDto = OrderDto.From(order);
+        return orderDto;
     }
 }

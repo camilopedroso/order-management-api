@@ -25,17 +25,17 @@ namespace OrderManagement.Infrastructure.Persistence;
 /// </remarks>
 internal sealed class UnitOfWork(
     OrderManagementDbContext context,
-    AggregateChangeSet changes,
+    DomainObjectTracker tracker,
     TimeProvider timeProvider) : IUnitOfWork
 {
     public async Task SaveChangesAsync(CancellationToken cancellationToken)
     {
         // The new orders become rows, here, at save time, so that nothing
         // changed after the repository's Add is left out.
-        List<AddedOrder> added = [.. changes.AddedOrders];
+        List<AddedOrder> added = [.. tracker.AddedOrders];
         AddNewOrders(added);
 
-        List<LoadedOrder> orders = [.. changes.LoadedOrders];
+        List<LoadedOrder> orders = [.. tracker.LoadedOrders];
         CopyChanges(orders);
 
         List<StockChange> stockChanges = FindStockChanges();
@@ -68,7 +68,7 @@ internal sealed class UnitOfWork(
         // Only now is it certain that everything was saved: EF forgets the
         // pending changes, and the products' stock becomes the saved one.
         context.ChangeTracker.AcceptAllChanges();
-        foreach (LoadedProduct item in changes.LoadedProducts)
+        foreach (LoadedProduct item in tracker.LoadedProducts)
         {
             item.SavedStock = item.Product.StockQuantity;
         }
@@ -145,7 +145,7 @@ internal sealed class UnitOfWork(
     private List<StockChange> FindStockChanges()
     {
         List<StockChange> stockChanges = [];
-        foreach (LoadedProduct item in changes.LoadedProducts)
+        foreach (LoadedProduct item in tracker.LoadedProducts)
         {
             int units = item.Product.StockQuantity - item.SavedStock;
             if (units != 0)
@@ -172,10 +172,10 @@ internal sealed class UnitOfWork(
             OrderDataModel row =
                 DataModelMapper.ToDataModel(item.Order, item.Key);
             context.Orders.Add(row);
-            changes.Track(item.Order, row);
+            tracker.Track(item.Order, row);
         }
 
-        changes.ClearAdded();
+        tracker.ClearAdded();
     }
 
     private static void CopyChanges(List<LoadedOrder> orders)
@@ -189,7 +189,7 @@ internal sealed class UnitOfWork(
     private void AddEventsToOutbox(List<LoadedOrder> orders)
     {
         // Read once, so every message of this save has the same time.
-        DateTime now = timeProvider.GetUtcNow().UtcDateTime;
+        DateTime utcNow = timeProvider.GetUtcNow().UtcDateTime;
 
         foreach (LoadedOrder item in orders)
         {
@@ -198,7 +198,7 @@ internal sealed class UnitOfWork(
             foreach (IDomainEvent domainEvent in domainEvents)
             {
                 OutboxMessage message =
-                    OutboxMessageFactory.Create(domainEvent, now);
+                    OutboxMessageFactory.Create(domainEvent, utcNow);
                 context.OutboxMessages.Add(message);
             }
 

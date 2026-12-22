@@ -28,7 +28,7 @@ public sealed record OrderDto(
         string id = order.Id.ToString();
         string status = order.Status.ToString();
 
-        OrderDto dto = new(
+        OrderDto orderDto = new(
             id,
             order.CustomerId,
             status,
@@ -36,7 +36,7 @@ public sealed record OrderDto(
             order.CreatedAt,
             orderItems);
 
-        return dto;
+        return orderDto;
     }
 }
 
@@ -49,12 +49,12 @@ public sealed record OrderItemDto(
 {
     public static OrderItemDto From(OrderItem orderItem)
     {
-        OrderItemDto dto = new(
+        OrderItemDto orderItemDto = new(
             orderItem.ProductId,
             orderItem.Quantity,
             orderItem.UnitPrice,
             orderItem.Subtotal);
 
-        return dto;
+        return orderItemDto;
     }
 }

@@ -11,7 +11,7 @@ namespace OrderManagement.Infrastructure.Persistence;
 /// </summary>
 /// <remarks>
 ///     Why: EF Core tracks data models, not aggregates, so its change
-///     tracker sees neither the aggregates nor their domain events. This set
+///     tracker sees neither the aggregates nor their domain events. This class
 ///     keeps them, with what was read for each one.
 ///     How it is used: the repositories register what they add and load;
 ///     the <c>UnitOfWork</c> finds what changed in each aggregate, takes
@@ -19,7 +19,7 @@ namespace OrderManagement.Infrastructure.Persistence;
 ///     Lifetime: scoped, so a repository and the unit of work share it
 ///     during one request, and nothing leaks to the next.
 /// </remarks>
-internal sealed class AggregateChangeSet
+internal sealed class DomainObjectTracker
 {
     private readonly List<AddedOrder> _addedOrders = [];
     private readonly List<LoadedOrder> _loadedOrders = [];

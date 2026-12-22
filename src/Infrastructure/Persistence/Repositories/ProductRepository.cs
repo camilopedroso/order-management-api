@@ -11,7 +11,7 @@ namespace OrderManagement.Infrastructure.Persistence.Repositories;
 /// </summary>
 internal sealed class ProductRepository(
     OrderManagementDbContext context,
-    AggregateChangeSet changes) : IProductRepository
+    DomainObjectTracker tracker) : IProductRepository
 {
     public async Task<IReadOnlyList<Product>> GetByIdsAsync(
         IReadOnlyCollection<string> ids,
@@ -25,7 +25,7 @@ internal sealed class ProductRepository(
         List<string> missingIds = [];
         foreach (string id in wantedIds)
         {
-            Product? alreadyLoaded = changes.FindProduct(id);
+            Product? alreadyLoaded = tracker.FindProduct(id);
             if (alreadyLoaded is not null)
             {
                 products.Add(alreadyLoaded);
@@ -52,7 +52,7 @@ internal sealed class ProductRepository(
         foreach (ProductDataModel row in rows)
         {
             Product product = DataModelMapper.ToAggregate(row);
-            changes.Track(product);
+            tracker.Track(product);
             products.Add(product);
         }
 

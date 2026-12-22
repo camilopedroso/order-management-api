@@ -61,15 +61,15 @@ internal sealed class Shipment
     /// <summary>A confirmed order starts to be prepared.</summary>
     public static Shipment Prepare(
         string orderId,
-        DateTime now,
+        DateTime utcNow,
         TimeSpan preparationTime)
     {
-        DateTime readyAt = now + preparationTime;
+        DateTime readyAt = utcNow + preparationTime;
         Shipment shipment = new()
         {
             OrderId = orderId,
             Status = ShipmentStatus.Preparing,
-            CreatedAt = now,
+            CreatedAt = utcNow,
             ReadyAt = readyAt
         };
 
@@ -82,14 +82,14 @@ internal sealed class Shipment
     /// </summary>
     public static Shipment CancelledBeforePreparation(
         string orderId,
-        DateTime now)
+        DateTime utcNow)
     {
         Shipment shipment = new()
         {
             OrderId = orderId,
             Status = ShipmentStatus.Cancelled,
-            CreatedAt = now,
-            CancelledAt = now
+            CreatedAt = utcNow,
+            CancelledAt = utcNow
         };
 
         return shipment;
@@ -100,7 +100,7 @@ internal sealed class Shipment
     ///     The shipment is not being prepared: a bug of the caller, which
     ///     only ships what is Preparing.
     /// </exception>
-    public void Ship(DateTime now)
+    public void Ship(DateTime utcNow)
     {
         if (Status != ShipmentStatus.Preparing)
         {
@@ -110,7 +110,7 @@ internal sealed class Shipment
         }
 
         Status = ShipmentStatus.Shipped;
-        ShippedAt = now;
+        ShippedAt = utcNow;
     }
 
     /// <summary>The order was cancelled while it was being prepared.</summary>
@@ -118,7 +118,7 @@ internal sealed class Shipment
     ///     False when the goods already left (or the shipment was already
     ///     cancelled): there is nothing to stop.
     /// </returns>
-    public bool Cancel(DateTime now)
+    public bool Cancel(DateTime utcNow)
     {
         if (Status != ShipmentStatus.Preparing)
         {
@@ -126,7 +126,7 @@ internal sealed class Shipment
         }
 
         Status = ShipmentStatus.Cancelled;
-        CancelledAt = now;
+        CancelledAt = utcNow;
         return true;
     }
 }

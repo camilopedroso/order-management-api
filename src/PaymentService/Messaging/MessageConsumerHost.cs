@@ -230,12 +230,12 @@ internal sealed class MessageConsumerHost(
 
         // Added to the context, not saved: the consumer's save (its unit
         // of work) saves it, in the same transaction as the change.
-        DateTime now = timeProvider.GetUtcNow().UtcDateTime;
+        DateTime utcNow = timeProvider.GetUtcNow().UtcDateTime;
         ProcessedMessage row = new()
         {
             MessageId = messageId,
             Consumer = consumer.Queue,
-            ProcessedAt = now
+            ProcessedAt = utcNow
         };
         context.ProcessedMessages.Add(row);
 

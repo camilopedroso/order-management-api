@@ -57,9 +57,9 @@ internal sealed class OrderConfirmedConsumer(
             return;
         }
 
-        DateTime now = timeProvider.GetUtcNow().UtcDateTime;
+        DateTime utcNow = timeProvider.GetUtcNow().UtcDateTime;
         Shipment prepared =
-            Shipment.Prepare(message.OrderId, now, settings.PreparationTime);
+            Shipment.Prepare(message.OrderId, utcNow, settings.PreparationTime);
         context.Shipments.Add(prepared);
 
         // With the inbox row, added by the host: one transaction.

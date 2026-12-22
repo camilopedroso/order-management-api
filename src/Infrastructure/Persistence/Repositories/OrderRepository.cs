@@ -12,12 +12,12 @@ namespace OrderManagement.Infrastructure.Persistence.Repositories;
 /// </summary>
 /// <remarks>
 ///     Who saves: the <see cref="UnitOfWork"/>, when the handler calls it.
-///     The repository only registers in the <see cref="AggregateChangeSet"/>
+///     The repository only registers in the <see cref="DomainObjectTracker"/>
 ///     what it adds and what it loads.
 /// </remarks>
 internal sealed class OrderRepository(
     OrderManagementDbContext context,
-    AggregateChangeSet changes) : IOrderRepository
+    DomainObjectTracker tracker) : IOrderRepository
 {
     public async Task<Order?> GetByIdAsync(
         OrderId id,
@@ -25,7 +25,7 @@ internal sealed class OrderRepository(
     {
         // Already loaded in this request: the same object, never a second
         // copy (identity map).
-        Order? alreadyLoaded = changes.FindOrder(id);
+        Order? alreadyLoaded = tracker.FindOrder(id);
         if (alreadyLoaded is not null)
         {
             return alreadyLoaded;
@@ -44,12 +44,12 @@ internal sealed class OrderRepository(
         }
 
         Order order = DataModelMapper.ToAggregate(row);
-        changes.Track(order, row);
+        tracker.Track(order, row);
         return order;
     }
 
     public void Add(Order order, IdempotencyKey idempotencyKey)
     {
-        changes.Add(order, idempotencyKey);
+        tracker.Add(order, idempotencyKey);
     }
 }

@@ -56,8 +56,8 @@ internal sealed class ShipmentDispatcher(
 
     private async Task ShipReadyAsync(CancellationToken cancellationToken)
     {
-        DateTime now = timeProvider.GetUtcNow().UtcDateTime;
-        List<Guid> ready = await FindReadyAsync(now, cancellationToken);
+        DateTime utcNow = timeProvider.GetUtcNow().UtcDateTime;
+        List<Guid> ready = await FindReadyAsync(utcNow, cancellationToken);
 
         foreach (Guid id in ready)
         {
@@ -67,7 +67,7 @@ internal sealed class ShipmentDispatcher(
 
     // Served by the filtered index IX_Shipments_Preparing.
     private async Task<List<Guid>> FindReadyAsync(
-        DateTime now,
+        DateTime utcNow,
         CancellationToken cancellationToken)
     {
         await using AsyncServiceScope scope = scopeFactory.CreateAsyncScope();
@@ -76,7 +76,7 @@ internal sealed class ShipmentDispatcher(
 
         List<Guid> ready = await context.Shipments
             .Where(shipment => shipment.Status == ShipmentStatus.Preparing
-                && shipment.ReadyAt <= now)
+                && shipment.ReadyAt <= utcNow)
             .OrderBy(shipment => shipment.ReadyAt)
             .Select(shipment => shipment.Id)
             .Take(BatchSize)
@@ -101,8 +101,8 @@ internal sealed class ShipmentDispatcher(
             return;
         }
 
-        DateTime now = timeProvider.GetUtcNow().UtcDateTime;
-        shipment.Ship(now);
+        DateTime utcNow = timeProvider.GetUtcNow().UtcDateTime;
+        shipment.Ship(utcNow);
         OutboxMessage message = OutboxMessageFactory.Shipped(shipment);
         context.OutboxMessages.Add(message);
 

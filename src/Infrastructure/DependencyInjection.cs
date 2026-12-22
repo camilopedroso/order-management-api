@@ -37,7 +37,7 @@ public static class DependencyInjection
         services.AddDbContext<OrderManagementDbContext>(ConfigureDbContext);
 
         // Shared by the repositories and the unit of work of a request.
-        services.AddScoped<AggregateChangeSet>();
+        services.AddScoped<DomainObjectTracker>();
 
         services.AddScoped<IOrderRepository, OrderRepository>();
         services.AddScoped<IProductRepository, ProductRepository>();

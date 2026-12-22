@@ -120,7 +120,7 @@ internal sealed class OrderCreatedConsumer(
 
     private Payment ToPayment(OrderCreatedMessage message, ChargeResult charge)
     {
-        DateTime now = timeProvider.GetUtcNow().UtcDateTime;
+        DateTime utcNow = timeProvider.GetUtcNow().UtcDateTime;
         PaymentStatus status = charge.IsApproved
             ? PaymentStatus.Approved
             : PaymentStatus.Rejected;
@@ -132,7 +132,7 @@ internal sealed class OrderCreatedConsumer(
             Amount = message.TotalAmount,
             Status = status,
             Reason = charge.Reason,
-            ProcessedAt = now
+            ProcessedAt = utcNow
         };
 
         return payment;

@@ -26,8 +26,8 @@ public sealed class DevelopmentTokenIssuer(
     public IssuedToken Issue(string customerId)
     {
         JwtOptions jwt = options.Value;
-        DateTime now = timeProvider.GetUtcNow().UtcDateTime;
-        DateTime expiresAt = now + jwt.AccessTokenLifetime;
+        DateTime utcNow = timeProvider.GetUtcNow().UtcDateTime;
+        DateTime expiresAt = utcNow + jwt.AccessTokenLifetime;
 
         SymmetricSecurityKey signingKey = jwt.CreateSigningKey();
         SigningCredentials credentials =
@@ -41,8 +41,8 @@ public sealed class DevelopmentTokenIssuer(
             Issuer = jwt.Issuer,
             Audience = jwt.Audience,
             Claims = claims,
-            IssuedAt = now,
-            NotBefore = now,
+            IssuedAt = utcNow,
+            NotBefore = utcNow,
             Expires = expiresAt,
             SigningCredentials = credentials
         };

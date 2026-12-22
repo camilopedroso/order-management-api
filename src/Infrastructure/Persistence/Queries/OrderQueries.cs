@@ -35,8 +35,8 @@ internal sealed class OrderQueries(OrderManagementDbContext context)
             return null;
         }
 
-        OrderDto dto = ToDto(row);
-        return dto;
+        OrderDto orderDto = ToDto(row);
+        return orderDto;
     }
 
     public async Task<PagedResult<OrderSummaryDto>> GetCustomerPageAsync(
@@ -140,8 +140,8 @@ internal sealed class OrderQueries(OrderManagementDbContext context)
             return null;
         }
 
-        OrderDto dto = ToDto(row);
-        IdempotentOrder found = new(dto, row.RequestHash);
+        OrderDto orderDto = ToDto(row);
+        IdempotentOrder found = new(orderDto, row.RequestHash);
         return found;
     }
 
@@ -166,36 +166,36 @@ internal sealed class OrderQueries(OrderManagementDbContext context)
         ];
         string id = FormatId(row.Id);
 
-        OrderDto dto = new(
+        OrderDto orderDto = new(
             id,
             row.CustomerId,
             row.Status,
             row.TotalAmount,
             row.CreatedAt,
             orderItems);
-        return dto;
+        return orderDto;
     }
 
     // The same rule as OrderItem.Subtotal.
     private static OrderItemDto ToItemDto(OrderItemDataModel row)
     {
         decimal subtotal = row.UnitPrice * row.Quantity;
-        OrderItemDto dto =
+        OrderItemDto orderItemDto =
             new(row.ProductId, row.Quantity, row.UnitPrice, subtotal);
-        return dto;
+        return orderItemDto;
     }
 
     private static OrderSummaryDto ToSummaryDto(OrderSummaryRow row)
     {
         string id = FormatId(row.Id);
-        OrderSummaryDto dto = new(
+        OrderSummaryDto orderSummaryDto = new(
             id,
             row.CustomerId,
             row.Status,
             row.TotalAmount,
             row.CreatedAt,
             row.ItemCount);
-        return dto;
+        return orderSummaryDto;
     }
 
     // 10001 → ORD-10001, by the same rule as the domain.

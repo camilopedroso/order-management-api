@@ -84,8 +84,8 @@ internal sealed class PaymentDeadlineWorker(
         await using AsyncServiceScope scope = scopeFactory.CreateAsyncScope();
         OrderManagementDbContext context = scope.ServiceProvider
             .GetRequiredService<OrderManagementDbContext>();
-        DateTimeOffset now = timeProvider.GetUtcNow();
-        DateTimeOffset deadline = now - settings.Timeout;
+        DateTimeOffset utcNow = timeProvider.GetUtcNow();
+        DateTimeOffset deadline = utcNow - settings.Timeout;
 
         List<long> late = await context.Orders
             .Where(order => order.Status == nameof(OrderStatus.Pending)

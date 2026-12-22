@@ -10,10 +10,10 @@ namespace OrderManagement.Infrastructure.Persistence;
 ///     the aggregates.
 /// </summary>
 /// <remarks>
-///     Why the domain is not mapped: EF would need setters, parameterless
-///     constructors and navigation properties in the aggregates. The data
-///     models take that weight, and the <see cref="DataModelMapper"/>
-///     converts between the two.
+///     Why the domain is not mapped, although EF could map it: kept apart,
+///     the business model and the database model change without dragging
+///     each other along. The <see cref="DataModelMapper"/> converts
+///     between the two.
 ///     Where the tables are described: one
 ///     <c>IEntityTypeConfiguration</c> per table, in Configurations.
 /// </remarks>

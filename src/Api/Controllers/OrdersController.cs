@@ -108,10 +108,10 @@ public sealed class OrdersController : ApiControllerBase
         IRequestHandler<PlaceOrderCommand, Result<PlacedOrder>> handler,
         CancellationToken cancellationToken)
     {
-        string authenticated = User.GetCustomerId();
-        string requested = request.CustomerId ?? string.Empty;
-        bool isOtherCustomer = requested.Length > 0
-            && requested.Trim() != authenticated;
+        string authenticatedCustomerId = User.GetCustomerId();
+        string requestedCustomerId = request.CustomerId ?? string.Empty;
+        bool isOtherCustomer = requestedCustomerId.Length > 0
+            && requestedCustomerId.Trim() != authenticatedCustomerId;
         if (isOtherCustomer)
         {
             IActionResult forbidden = Problem([AuthErrors.CustomerMismatch]);
@@ -124,7 +124,7 @@ public sealed class OrdersController : ApiControllerBase
             request.Items ?? [];
         List<PlaceOrderItem> orderItems = [.. requestItems.Select(ToItem)];
         PlaceOrderCommand command = new(
-            idempotencyKey ?? string.Empty, requested, orderItems);
+            idempotencyKey ?? string.Empty, requestedCustomerId, orderItems);
 
         Result<PlacedOrder> result =
             await handler.Handle(command, cancellationToken);

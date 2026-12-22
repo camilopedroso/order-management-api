@@ -44,7 +44,7 @@ internal sealed class OrderCancelledConsumer(
 
         WarehouseDbContext context =
             services.GetRequiredService<WarehouseDbContext>();
-        DateTime now = timeProvider.GetUtcNow().UtcDateTime;
+        DateTime utcNow = timeProvider.GetUtcNow().UtcDateTime;
 
         Shipment? shipment = await context.Shipments.SingleOrDefaultAsync(
             existing => existing.OrderId == message.OrderId,
@@ -53,7 +53,7 @@ internal sealed class OrderCancelledConsumer(
         if (shipment is null)
         {
             Shipment cancelled =
-                Shipment.CancelledBeforePreparation(message.OrderId, now);
+                Shipment.CancelledBeforePreparation(message.OrderId, utcNow);
             context.Shipments.Add(cancelled);
             await context.SaveNewShipmentAsync(cancellationToken);
 
@@ -64,7 +64,7 @@ internal sealed class OrderCancelledConsumer(
             return;
         }
 
-        bool stopped = shipment.Cancel(now);
+        bool stopped = shipment.Cancel(utcNow);
         if (stopped)
         {
             await context.SaveChangesAsync(cancellationToken);
