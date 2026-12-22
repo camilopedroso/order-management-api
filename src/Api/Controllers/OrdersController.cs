@@ -47,7 +47,8 @@ public sealed class OrdersController : ApiControllerBase
     public const string IdempotencyKeyHeader = "Idempotency-Key";
 
     private const string IdempotencyKeyDescription =
-        "Unique per order (a GUID, for example); repeat it to retry.";
+        "Required. Unique per order (a GUID, for example); repeat it to "
+        + "retry.";
 
     /// <summary>
     ///     Places an order: validates it, checks the stock, reserves it and
@@ -71,15 +72,20 @@ public sealed class OrdersController : ApiControllerBase
     ///
     ///     Every error is a ProblemDetails with an <c>errorCodes</c> list.
     /// </remarks>
-    /// <param name="request">The customer and the products.</param>
     /// <param name="idempotencyKey">
-    ///     Unique per order (a GUID, for example); repeat it to retry.
+    ///     Required. Unique per order (a GUID, for example); repeat it to
+    ///     retry.
     /// </param>
     /// <param name="handler">The use case (not part of the request).</param>
     /// <param name="cancellationToken">Cancelled if the client leaves.</param>
+    /// <param name="request">The customer and the products.</param>
+    // "request" comes last: the OpenAPI generator describes the body with
+    // the last <param> that is not an HTTP parameter.
     [HttpPost]
-    [ProducesResponseType<OrderResponse>(StatusCodes.Status201Created)]
-    [ProducesResponseType<OrderResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<OrderResponse>(
+        StatusCodes.Status201Created, "application/json")]
+    [ProducesResponseType<OrderResponse>(
+        StatusCodes.Status200OK, "application/json")]
     [ProducesResponseType<ValidationProblemDetails>(
         StatusCodes.Status400BadRequest, "application/problem+json")]
     [ProducesResponseType<ProblemDetails>(
@@ -149,7 +155,8 @@ public sealed class OrdersController : ApiControllerBase
     /// <param name="handler">The use case (not part of the request).</param>
     /// <param name="cancellationToken">Cancelled if the client leaves.</param>
     [HttpGet("{id}")]
-    [ProducesResponseType<OrderResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<OrderResponse>(
+        StatusCodes.Status200OK, "application/json")]
     [ProducesResponseType<ProblemDetails>(
         StatusCodes.Status404NotFound, "application/problem+json")]
     public async Task<IActionResult> GetOrder(
@@ -200,7 +207,7 @@ public sealed class OrdersController : ApiControllerBase
     /// <param name="pageSize">Orders per page: 1 to 100.</param>
     [HttpGet]
     [ProducesResponseType<PagedResponse<OrderSummaryResponse>>(
-        StatusCodes.Status200OK)]
+        StatusCodes.Status200OK, "application/json")]
     [ProducesResponseType<ValidationProblemDetails>(
         StatusCodes.Status400BadRequest, "application/problem+json")]
     [ProducesResponseType<ProblemDetails>(
@@ -302,7 +309,8 @@ public sealed class OrdersController : ApiControllerBase
     /// <param name="handler">The use case (not part of the request).</param>
     /// <param name="cancellationToken">Cancelled if the client leaves.</param>
     [HttpPost("{id}/cancel")]
-    [ProducesResponseType<OrderResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<OrderResponse>(
+        StatusCodes.Status200OK, "application/json")]
     [ProducesResponseType<ProblemDetails>(
         StatusCodes.Status404NotFound, "application/problem+json")]
     [ProducesResponseType<ProblemDetails>(

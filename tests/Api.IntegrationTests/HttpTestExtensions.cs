@@ -1,5 +1,6 @@
 using System.Net.Http.Json;
 using System.Text.Json;
+using FluentAssertions;
 using OrderManagement.Api.Controllers;
 
 namespace OrderManagement.Api.IntegrationTests;
@@ -42,10 +43,16 @@ internal static class HttpTestExtensions
         return response;
     }
 
-    /// <summary>The "errorCodes" of a problem response.</summary>
+    /// <summary>
+    ///     The "errorCodes" of a problem response. It also checks the content
+    ///     type, so every error test makes sure of it.
+    /// </summary>
     public static async Task<List<string>> ErrorCodesAsync(
         this HttpResponseMessage response)
     {
+        string? mediaType = response.Content.Headers.ContentType?.MediaType;
+        mediaType.Should().Be("application/problem+json");
+
         string content = await response.Content.ReadAsStringAsync();
         using JsonDocument document = JsonDocument.Parse(content);
         JsonElement codes = document.RootElement.GetProperty("errorCodes");

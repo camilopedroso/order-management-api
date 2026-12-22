@@ -31,10 +31,13 @@ public sealed class DevelopmentTokenController(IHostEnvironment environment)
     ///     Paste it into Swagger's "Authorize" button, or send it in the
     ///     header <c>Authorization: Bearer {accessToken}</c>.
     /// </remarks>
-    /// <param name="request">The customer to sign in as.</param>
     /// <param name="issuer">Signs the token (not part of the request).</param>
+    /// <param name="request">The customer to sign in as.</param>
+    // "request" comes last: the OpenAPI generator describes the body with
+    // the last <param> that is not an HTTP parameter.
     [HttpPost]
-    [ProducesResponseType<TokenResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<TokenResponse>(
+        StatusCodes.Status200OK, "application/json")]
     [ProducesResponseType<ValidationProblemDetails>(
         StatusCodes.Status400BadRequest, "application/problem+json")]
     [ProducesResponseType<ProblemDetails>(

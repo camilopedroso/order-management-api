@@ -11,8 +11,13 @@ namespace OrderManagement.Api.Controllers;
 ///     The base of the API's controllers: turns the errors returned by the
 ///     Application into ProblemDetails responses.
 /// </summary>
+/// <remarks>
+///     Why there is no <c>[Produces("application/json")]</c> here: it would
+///     also replace the content type of the errors, which is
+///     <c>application/problem+json</c>. Each action declares the content
+///     type of its own responses.
+/// </remarks>
 [ApiController]
-[Produces("application/json")]
 public abstract class ApiControllerBase : ControllerBase
 {
     /// <summary>

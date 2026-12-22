@@ -491,3 +491,5 @@ $RECYCLE.BIN/
 
 #sql dump files
 *.sql
+# but keep the project's own scripts
+!scripts/*.sql
