@@ -129,6 +129,36 @@ would only add classes.
 write databases would scale the reads on their own, but the reads would
 lag behind the writes, and nothing here justifies that cost.
 
+## SOLID and dependency injection
+
+SOLID is a set of five principles for code that is easy to change. Where
+each one shows up here:
+
+| Principle | In this solution |
+|---|---|
+| **S**ingle responsibility: a class has one reason to change. | Each use case has its own handler. Logging and validation are not in the handlers, but in the decorators. |
+| **O**pen/closed: new behavior comes from new code, not from changing what works. | A new use case is a new handler, which the registration finds on its own. A new step for every use case is a new decorator. The existing handlers do not change. |
+| **L**iskov substitution: any implementation of an interface can take the place of another. | The controller asks for an `IRequestHandler` and works the same with the handler, with the decorators around it, or with the fake one that a test provides. |
+| **I**nterface segregation: nobody depends on methods they do not use. | Reading and writing have separate interfaces. The query handlers receive only `IOrderQueries`, which cannot change an order. |
+| **D**ependency inversion: the business code does not depend on the technology. | The Application declares `IOrderRepository`, and Infrastructure implements it. The project reference points inwards. |
+
+**Dependency injection** is what connects the pieces: a class receives what
+it needs, instead of creating it. `PlaceOrderCommandHandler` asks for an
+`IOrderRepository` and does not know that SQL Server is behind it. Each
+layer registers its own classes, in its `DependencyInjection.cs`, and
+`Program.cs` only calls the three registrations.
+
+How long each object lives also matters:
+
+- **One per request (*scoped*):** the EF Core `DbContext`, the repositories
+  and the unit of work. All of them share the same `DbContext`, which is why
+  the order, the stock and the outbox message are saved in one transaction.
+- **One for the whole application (*singleton*):** the RabbitMQ connection
+  and the clock, which keep nothing about a request.
+- **The background workers** live as long as the application, so they cannot
+  hold a `DbContext`. They open a new scope for each piece of work, such as
+  a message, as if it were a request.
+
 ## From request to response: placing an order
 
 What happens in `POST /api/orders`:
@@ -291,6 +321,36 @@ flowchart LR
   starts with `ALERT`. In production, the log platform would turn it into a
   notification for whoever is on call.
 
+## Security
+
+The orders API is the only service that clients call. The payment service has
+only the endpoints that control its simulation, available only in
+Development, and the warehouse service has none.
+
+| Risk | Protection |
+|---|---|
+| Someone calls the API without signing in. | Every endpoint requires a valid token, even one that a developer forgets to mark: only `[AllowAnonymous]` opens an endpoint. The only open ones are the token endpoint, the OpenAPI document and Swagger UI, all available only in Development. |
+| Someone forges a token. | The API checks the signature, the issuer, the audience and the expiration. It accepts only the algorithm it uses (HMAC-SHA256), so a token without a signature is refused. |
+| A customer reads or cancels someone else's order. | The customer always comes from the token; a different `customerId` in the body or in the URL is a 403. Someone else's order is a 404, so the answer does not even confirm that it exists. |
+| The client sends its own price. | The request has no price. The total is calculated from the products in the database. |
+| An error reveals how the system works inside. | An unexpected error is always the same 500, with an id that finds the details in the logs. An integration test checks it. |
+| SQL injection: text from the client runs as SQL. | EF Core sends the values as parameters. No SQL is built from what the client sends. |
+| A huge request holds the stock or the server. | An order has at most 100 items, with 1,000 units of each, and a page has at most 100 orders. |
+| A password leaks through the repository. | The repository has only the passwords of the local environment. Outside Development, the API does not start without a signing key of its own (see "Configuration" in the [README](../README.md#configuration)). |
+| Someone takes control of a container. | The three services run as a user without administrator privileges, which limits the damage. |
+
+**What production still needs:**
+
+- **HTTPS.** Locally, the API answers over plain HTTP. In production, a
+  gateway or a load balancer in front of it would provide HTTPS. Without it,
+  a token could be read on the way.
+- **An identity provider,** to sign customers in and issue the tokens (see
+  "Assumptions" in [decisions.md](decisions.md#assumptions)).
+- **A database user for each service,** with access only to its own
+  database. Locally, all of them use the administrator, `sa`.
+- **A rate limit** (see "Known limitations" in
+  [decisions.md](decisions.md#known-limitations)).
+
 ## Where to find it in the code
 
 | Topic | Where |
@@ -299,6 +359,9 @@ flowchart LR
 | Placing an order, with idempotency | `src/Application/Orders/Commands/PlaceOrder/` |
 | The decorators | `src/Application/Common/Decorators/` |
 | One transaction for the order, the stock and the message | `src/Infrastructure/Persistence/UnitOfWork.cs` |
+| Which class implements each interface | `src/Infrastructure/DependencyInjection.cs` |
+| The authentication | `src/Api/DependencyInjection.cs` |
+| The unexpected errors | `src/Api/Common/Errors/GlobalExceptionHandler.cs` |
 | The outbox relay | `src/Infrastructure/Outbox/OutboxPublisher.cs` |
 | The inbox, retries and dead letters | `src/Infrastructure/Messaging/MessageConsumerHost.cs` |
 | The dead-letter alert | `src/Infrastructure/Messaging/DeadLetterMonitor.cs` |

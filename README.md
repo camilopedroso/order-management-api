@@ -200,8 +200,8 @@ dotnet test
 
 - [API](docs/api.md): the endpoints, with examples, status codes and every
   error code.
-- [Architecture](docs/architecture.md): the services, the layers, CQRS, and
-  how no message is lost or applied twice.
+- [Architecture](docs/architecture.md): the services, the layers, CQRS,
+  SOLID, security, and how no message is lost or applied twice.
 - [Database](docs/database.md): the tables, the indexes and how the data
   stays correct.
 - [Decisions](docs/decisions.md): why each choice was made, what we assumed

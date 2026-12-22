@@ -367,6 +367,39 @@ public class OrdersEndpointsTests(SqlServerFixture sqlServer)
 
     [Fact]
     [Trait("Category", "Api")]
+    public async Task An_Unexpected_Error_Should_Be_500_Without_Details()
+    {
+        // Arrange: an exception nobody expected, whose message has what a
+        // client must never see. It runs in Development, where ASP.NET Core
+        // could show the exception to the client by default.
+        InvalidOperationException exception =
+            new("Login failed for user 'sa' on server sql-internal.");
+        Mock<IRequestHandler<PlaceOrderCommand, Result<PlacedOrder>>> handler
+            = new();
+        handler
+            .Setup(mock => mock.Handle(
+                It.IsAny<PlaceOrderCommand>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(exception);
+        using HttpClient client = await CreateClientWithAsync(handler.Object);
+
+        // Act
+        HttpResponseMessage response =
+            await client.PlaceOrderAsync("key-1", ExampleOrder());
+
+        // Assert
+        response.StatusCode.Should().Be(HttpStatusCode.InternalServerError);
+        List<string> codes = await response.ErrorCodesAsync();
+        codes.Should().Equal("Request.Unexpected");
+        string json = await response.Content.ReadAsStringAsync();
+        json.Should().Contain("traceId")
+            .And.NotContain("Login failed")
+            .And.NotContain("sql-internal")
+            .And.NotContain("InvalidOperationException")
+            .And.NotContain("   at ");
+    }
+
+    [Fact]
+    [Trait("Category", "Api")]
     public async Task An_Unknown_Route_Should_Be_404_With_A_Code()
     {
         // Arrange
