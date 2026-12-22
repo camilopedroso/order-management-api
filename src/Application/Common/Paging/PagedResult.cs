@@ -40,9 +40,15 @@ public sealed record PagedResult<T>(
     ///     How many items come before <paramref name="page"/>: what the
     ///     database skips.
     /// </summary>
+    /// <remarks>
+    ///     Why it is limited: a huge page number would not fit in an int and
+    ///     would become a negative offset, which SQL Server refuses. No list
+    ///     is that long, so the page is empty either way.
+    /// </remarks>
     public static int Offset(int page, int pageSize)
     {
-        int offset = (page - 1) * pageSize;
-        return offset;
+        long offset = (page - 1L) * pageSize;
+        int limited = (int)Math.Min(offset, int.MaxValue);
+        return limited;
     }
 }

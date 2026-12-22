@@ -131,7 +131,7 @@ Besides the primary keys, each index exists for a specific query or rule:
 | Table | Index | What it is for |
 |---|---|---|
 | `Orders` | `CustomerId, IdempotencyKey` (unique) | Stops a duplicate order, even when two identical requests arrive at the same instant. |
-| `Orders` | `CustomerId, CreatedAt DESC, Id DESC` | `GET /api/orders?customerId=`: a customer's orders are already in the order of the page. `Id` breaks ties, so no order shows on two pages. |
+| `Orders` | `CustomerId, CreatedAt DESC, Id DESC` | `GET /api/orders?customerId=`: a customer's orders are already in the order of the page. `Id` breaks ties between orders of the same instant. It serves both ways of paging, by number and by cursor (`Paging:Mode`). |
 | `Orders` | `CreatedAt`, only where `Status = 'Pending'` | Finds the orders whose payment got no answer in time. |
 | `OrderItems` | `OrderId, ProductId` (unique) | A product appears once per order. |
 | `OrderItems` | `ProductId` | Supports the foreign key to `Products`. |

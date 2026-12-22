@@ -18,8 +18,14 @@ namespace OrderManagement.Api.IntegrationTests;
 ///     Development environment: the API migrates and seeds the database at
 ///     startup, and the token endpoint is open, as for someone trying it.
 /// </remarks>
-public sealed class ApiFactory(SqlServerFixture sqlServer)
-    : WebApplicationFactory<Program>
+/// <param name="sqlServer">The container with the database.</param>
+/// <param name="pagingMode">
+///     The <c>Paging:Mode</c> setting; null keeps the one of the
+///     appsettings.
+/// </param>
+public sealed class ApiFactory(
+    SqlServerFixture sqlServer,
+    string? pagingMode = null) : WebApplicationFactory<Program>
 {
     public const string CustomerId = "CUST-1001";
 
@@ -34,6 +40,10 @@ public sealed class ApiFactory(SqlServerFixture sqlServer)
             Infrastructure.DependencyInjection.ConnectionStringName;
         string key = $"ConnectionStrings:{name}";
         builder.UseSetting(key, _connectionString);
+        if (pagingMode is not null)
+        {
+            builder.UseSetting("Paging:Mode", pagingMode);
+        }
 
         builder.ConfigureTestServices(RemoveMessaging);
     }

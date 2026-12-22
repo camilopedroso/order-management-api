@@ -167,6 +167,18 @@ Authorization: Bearer {{login.response.body.accessToken}}
 GET {{api}}/orders?customerId=CUST-1001&page=1&pageSize=2
 Authorization: Bearer {{login.response.body.accessToken}}
 
+###
+# 3.4 Paging by cursor, for a large volume of data (optional)
+#   Page numbers get slower the further the page is, because the database
+#   reads and discards every order before it. With a cursor, every page costs
+#   the same. To try it, set Paging:Mode to Cursor in
+#   src/Api/appsettings.json (or Paging__Mode=Cursor in the environment) and
+#   start the API again. Then:
+#   - 3.2 and 3.3 answer 200 { items, pageSize, nextCursor };
+#   - for the next page, repeat 3.3 with cursor=<nextCursor> in place of
+#     page=1, until nextCursor is null;
+#   - page=2 answers 400 Paging.PageNotSupported.
+
 
 ###
 # =============================================================================

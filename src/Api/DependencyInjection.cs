@@ -8,6 +8,7 @@ using Microsoft.IdentityModel.Tokens;
 using OrderManagement.Api.Common.Authentication;
 using OrderManagement.Api.Common.Errors;
 using OrderManagement.Api.Common.OpenApi;
+using OrderManagement.Api.Common.Paging;
 using OrderManagement.Domain.Common.Results;
 
 namespace OrderManagement.Api;
@@ -28,6 +29,7 @@ public static class DependencyInjection
         AddControllers(services);
         AddErrorResponses(services);
         AddAuthentication(services);
+        AddPaging(services);
 
         // A lambda, and not a method group: the source generator that
         // brings the XML comments into the document intercepts only the
@@ -129,6 +131,16 @@ public static class DependencyInjection
         string[] errorCodes = [error.Code];
         problem.Extensions[ApiProblemDetailsFactory.ErrorCodesKey] =
             errorCodes;
+    }
+
+    private static void AddPaging(IServiceCollection services)
+    {
+        services.AddOptions<PagingOptions>()
+            .BindConfiguration(PagingOptions.SectionName)
+            .Validate(
+                options => Enum.IsDefined(options.Mode),
+                "Paging:Mode must be Offset or Cursor.")
+            .ValidateOnStart();
     }
 
     private static void AddAuthentication(IServiceCollection services)

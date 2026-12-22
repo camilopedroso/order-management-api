@@ -35,6 +35,23 @@ public interface IOrderQueries
         CancellationToken cancellationToken);
 
     /// <summary>
+    ///     The customer's orders that come after a position in the list,
+    ///     newest first.
+    /// </summary>
+    /// <param name="customerId">The customer, as stored (trimmed).</param>
+    /// <param name="after">
+    ///     The last order already read; <see langword="null"/> to start from
+    ///     the newest.
+    /// </param>
+    /// <param name="pageSize">Orders per page (already validated).</param>
+    /// <param name="cancellationToken">The request's token.</param>
+    Task<CursorPage<OrderSummaryDto>> GetCustomerPageAfterAsync(
+        string customerId,
+        OrderCursor? after,
+        int pageSize,
+        CancellationToken cancellationToken);
+
+    /// <summary>
     ///     The order this customer created with this idempotency key, if
     ///     there is one.
     /// </summary>

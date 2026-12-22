@@ -55,6 +55,97 @@ public class OrderQueriesTests(SqlServerFixture sqlServer) : IAsyncLifetime
 
     [Fact]
     [Trait("Category", "Query")]
+    public async Task A_Page_Beyond_Any_List_Should_Be_Empty()
+    {
+        // Arrange
+        await _database.PlaceAsync("key-1", new RequestedItem("TEST-001", 1));
+        await using TestScope scope = _database.CreateScope();
+
+        // Act: the offset does not fit in an int.
+        PagedResult<OrderSummaryDto> page = await scope.Queries
+            .GetCustomerPageAsync(
+                TestDatabase.CustomerId, int.MaxValue, 100, default);
+
+        // Assert
+        page.TotalCount.Should().Be(1);
+        page.Items.Should().BeEmpty();
+    }
+
+    [Fact]
+    [Trait("Category", "Query")]
+    public async Task Cursor_Pages_Should_Show_Every_Order_Only_Once()
+    {
+        // Arrange: five orders; the first three at the same instant, so only
+        // the id separates them, across two pages.
+        for (int index = 1; index <= 5; index++)
+        {
+            if (index > 3)
+            {
+                _database.Clock.Advance(TimeSpan.FromMinutes(1));
+            }
+
+            await _database.PlaceAsync(
+                $"key-{index}", new RequestedItem("TEST-001", 1));
+        }
+
+        await using TestScope scope = _database.CreateScope();
+
+        // Act: a new order arrives after the first page was read.
+        CursorPage<OrderSummaryDto> first = await ReadAsync(cursor: null);
+        _database.Clock.Advance(TimeSpan.FromMinutes(1));
+        await _database.PlaceAsync(
+            "key-new", new RequestedItem("TEST-001", 1));
+        CursorPage<OrderSummaryDto> second =
+            await ReadAsync(first.NextCursor);
+        CursorPage<OrderSummaryDto> third =
+            await ReadAsync(second.NextCursor);
+
+        // Assert: with page numbers, ORD-10004 would show up again on the
+        // second page, pushed down by the new order.
+        IdsOf(first).Should().Equal("ORD-10005", "ORD-10004");
+        IdsOf(second).Should().Equal("ORD-10003", "ORD-10002");
+        IdsOf(third).Should().Equal("ORD-10001");
+        third.NextCursor.Should().BeNull();
+
+        async Task<CursorPage<OrderSummaryDto>> ReadAsync(string? cursor)
+        {
+            OrderCursor? after = cursor is null
+                ? null
+                : OrderCursor.TryDecode(cursor);
+            CursorPage<OrderSummaryDto> page = await scope.Queries
+                .GetCustomerPageAfterAsync(
+                    TestDatabase.CustomerId, after, 2, default);
+            return page;
+        }
+
+        static List<string> IdsOf(CursorPage<OrderSummaryDto> page)
+        {
+            List<string> ids = [.. page.Items.Select(order => order.Id)];
+            return ids;
+        }
+    }
+
+    [Fact]
+    [Trait("Category", "Query")]
+    public async Task A_Full_Last_Page_Should_Have_No_Next_Cursor()
+    {
+        // Arrange: exactly one page.
+        await _database.PlaceAsync("key-1", new RequestedItem("TEST-001", 1));
+        await _database.PlaceAsync("key-2", new RequestedItem("TEST-001", 1));
+        await using TestScope scope = _database.CreateScope();
+
+        // Act
+        CursorPage<OrderSummaryDto> page = await scope.Queries
+            .GetCustomerPageAfterAsync(
+                TestDatabase.CustomerId, after: null, 2, default);
+
+        // Assert
+        page.Items.Should().HaveCount(2);
+        page.NextCursor.Should().BeNull();
+    }
+
+    [Fact]
+    [Trait("Category", "Query")]
     public async Task Another_Customer_Should_See_An_Empty_Page()
     {
         // Arrange

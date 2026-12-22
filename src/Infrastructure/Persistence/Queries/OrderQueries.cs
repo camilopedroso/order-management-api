@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
 using OrderManagement.Application.Common.Interfaces.Persistence;
 using OrderManagement.Application.Common.Paging;
@@ -60,19 +61,65 @@ internal sealed class OrderQueries(OrderManagementDbContext context)
             .ThenByDescending(order => order.Id)
             .Skip(offset)
             .Take(pageSize)
-            .Select(order => new OrderSummaryRow(
-                order.Id,
-                order.CustomerId,
-                order.Status,
-                order.TotalAmount,
-                order.CreatedAt,
-                order.Items.Count))
+            .Select(ToSummaryRow)
             .ToListAsync(cancellationToken);
 
         List<OrderSummaryDto> items = [.. rows.Select(ToSummaryDto)];
         PagedResult<OrderSummaryDto> result =
             new(items, page, pageSize, totalCount);
         return result;
+    }
+
+    // Our suggestion for a large volume of data (PagingMode.Cursor).
+    // Why it stays fast: instead of skipping rows (OFFSET), it asks the
+    // index (CustomerId, CreatedAt DESC, Id DESC) for the rows after a known
+    // position, so the database reads only the page, however far it is.
+    public async Task<CursorPage<OrderSummaryDto>> GetCustomerPageAfterAsync(
+        string customerId,
+        OrderCursor? after,
+        int pageSize,
+        CancellationToken cancellationToken)
+    {
+        IQueryable<OrderDataModel> orders = context.Orders
+            .AsNoTracking()
+            .Where(order => order.CustomerId == customerId);
+
+        if (after is not null)
+        {
+            DateTimeOffset createdAt = after.CreatedAt;
+            long number = after.Number;
+
+            // "After" in the list is older, or as old with a smaller Id.
+            // Why the first comparison, which the second one seems to
+            // repeat: SQL Server cannot start reading the index from an OR.
+            // With <= alone, it goes straight to the position; the OR then
+            // only removes the ties already read.
+            orders = orders.Where(
+                order => order.CreatedAt <= createdAt
+                    && (order.CreatedAt < createdAt || order.Id < number));
+        }
+
+        // One more than the page: if it comes, there is a next page.
+        // That replaces the COUNT.
+        List<OrderSummaryRow> rows = await orders
+            .OrderByDescending(order => order.CreatedAt)
+            .ThenByDescending(order => order.Id)
+            .Take(pageSize + 1)
+            .Select(ToSummaryRow)
+            .ToListAsync(cancellationToken);
+
+        List<OrderSummaryRow> pageRows = [.. rows.Take(pageSize)];
+        string? nextCursor = null;
+        if (rows.Count > pageSize)
+        {
+            OrderSummaryRow last = pageRows[^1];
+            OrderCursor position = new(last.CreatedAt, last.Id);
+            nextCursor = position.Encode();
+        }
+
+        List<OrderSummaryDto> items = [.. pageRows.Select(ToSummaryDto)];
+        CursorPage<OrderSummaryDto> page = new(items, pageSize, nextCursor);
+        return page;
     }
 
     public async Task<IdempotentOrder?> FindByIdempotencyKeyAsync(
@@ -97,6 +144,17 @@ internal sealed class OrderQueries(OrderManagementDbContext context)
         IdempotentOrder found = new(dto, row.RequestHash);
         return found;
     }
+
+    // An expression, and not a method: EF Core translates it to SQL, so only
+    // these columns are read. Shared by the two ways of paging.
+    private static readonly Expression<Func<OrderDataModel, OrderSummaryRow>>
+        ToSummaryRow = order => new OrderSummaryRow(
+            order.Id,
+            order.CustomerId,
+            order.Status,
+            order.TotalAmount,
+            order.CreatedAt,
+            order.Items.Count);
 
     private static OrderDto ToDto(OrderDataModel row)
     {

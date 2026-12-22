@@ -5,6 +5,7 @@ using OrderManagement.Application.Common.Interfaces.Persistence;
 using OrderManagement.Application.Common.Paging;
 using OrderManagement.Application.Orders;
 using OrderManagement.Application.Orders.Queries.GetCustomerOrders;
+using OrderManagement.Application.Orders.Queries.GetCustomerOrdersByCursor;
 using OrderManagement.Application.Orders.Queries.GetOrderById;
 using OrderManagement.Domain.Common.DomainErrors;
 using OrderManagement.Domain.Common.Results;
@@ -106,6 +107,85 @@ public class QueryHandlerTests
 
         // Assert
         result.Value.Should().Be(page);
+    }
+
+    [Fact]
+    [Trait("Category", "Query")]
+    public async Task ByCursor_Should_Read_After_The_Decoded_Position()
+    {
+        // Arrange
+        OrderCursor position = new(TestData.Now, 10001);
+        CursorPage<OrderSummaryDto> page = new([], 10, null);
+        _orderQueries
+            .Setup(queries => queries.GetCustomerPageAfterAsync(
+                TestData.CustomerId,
+                position,
+                10,
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(page);
+        GetCustomerOrdersByCursorQueryHandler handler =
+            new(_orderQueries.Object);
+        string cursor = position.Encode();
+        GetCustomerOrdersByCursorQuery query =
+            new(TestData.CustomerId, cursor, 10);
+
+        // Act
+        Result<CursorPage<OrderSummaryDto>> result =
+            await handler.Handle(query, default);
+
+        // Assert
+        result.Value.Should().Be(page);
+    }
+
+    // Not base64, base64 of "abc", of "1.2.3", of "-1.5" and of a time
+    // after the year 9999.
+    [Theory]
+    [Trait("Category", "Query")]
+    [InlineData("")]
+    [InlineData("not a cursor!")]
+    [InlineData("YWJj")]
+    [InlineData("MS4yLjM")]
+    [InlineData("LTEuNQ")]
+    [InlineData("OTIyMzM3MjAzNjg1NDc3NTgwNy4x")]
+    public async Task ByCursor_Should_Refuse_A_Cursor_It_Did_Not_Give(
+        string cursor)
+    {
+        // Arrange
+        GetCustomerOrdersByCursorQueryHandler handler =
+            new(_orderQueries.Object);
+        GetCustomerOrdersByCursorQuery query =
+            new(TestData.CustomerId, cursor, 10);
+
+        // Act
+        Result<CursorPage<OrderSummaryDto>> result =
+            await handler.Handle(query, default);
+
+        // Assert
+        result.Errors.Should().ContainSingle()
+            .Which.Should().Be(PagingErrors.InvalidCursor);
+    }
+
+    [Theory]
+    [Trait("Category", "Validator")]
+    [InlineData("", 20, "Order.InvalidCustomerId")]
+    [InlineData("CUST-1001", 0, "Paging.InvalidPageSize")]
+    [InlineData("CUST-1001", 101, "Paging.InvalidPageSize")]
+    public void ByCursor_Validator_Should_Refuse_Bad_Input(
+        string customerId,
+        int pageSize,
+        string expectedCode)
+    {
+        // Arrange
+        GetCustomerOrdersByCursorQueryValidator validator = new();
+        GetCustomerOrdersByCursorQuery query =
+            new(customerId, Cursor: null, pageSize);
+
+        // Act
+        ValidationResult result = validator.Validate(query);
+
+        // Assert
+        result.Errors.Should().ContainSingle()
+            .Which.ErrorCode.Should().Be(expectedCode);
     }
 
     [Theory]

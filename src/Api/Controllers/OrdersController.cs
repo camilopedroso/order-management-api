@@ -1,15 +1,18 @@
 using System.ComponentModel;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Options;
 using OrderManagement.Api.Common.Authentication;
 using OrderManagement.Api.Common.Errors;
 using OrderManagement.Api.Common.Mapping;
+using OrderManagement.Api.Common.Paging;
 using OrderManagement.Application.Common.Messaging;
 using OrderManagement.Application.Common.Paging;
 using OrderManagement.Application.Orders;
 using OrderManagement.Application.Orders.Commands.CancelOrder;
 using OrderManagement.Application.Orders.Commands.PlaceOrder;
 using OrderManagement.Application.Orders.Queries.GetCustomerOrders;
+using OrderManagement.Application.Orders.Queries.GetCustomerOrdersByCursor;
 using OrderManagement.Application.Orders.Queries.GetOrderById;
 using OrderManagement.Contracts.Common;
 using OrderManagement.Contracts.Orders;
@@ -174,12 +177,25 @@ public sealed class OrdersController : ApiControllerBase
     ///     the token's (or the answer is a 403).
     ///     <c>page</c> starts at 1; <c>pageSize</c> is 20 by default, at most
     ///     100 (a 400 otherwise).
+    ///
+    ///     For a large volume of data, the setting <c>Paging:Mode</c> can be
+    ///     changed to <c>Cursor</c>. The answer is then
+    ///     <c>{ items, pageSize, nextCursor }</c>, and the next page is
+    ///     asked for with <c>cursor</c>, instead of <c>page</c>.
     /// </remarks>
     /// <param name="customerId">
     ///     Optional; when given, the token's customer.
     /// </param>
     /// <param name="handler">The use case (not part of the request).</param>
+    /// <param name="cursorHandler">
+    ///     The use case when paging by cursor (not part of the request).
+    /// </param>
+    /// <param name="paging">The setting (not part of the request).</param>
     /// <param name="cancellationToken">Cancelled if the client leaves.</param>
+    /// <param name="cursor">
+    ///     Only when paging by cursor: the <c>nextCursor</c> of the previous
+    ///     page.
+    /// </param>
     /// <param name="page">The page, from 1.</param>
     /// <param name="pageSize">Orders per page: 1 to 100.</param>
     [HttpGet]
@@ -194,7 +210,12 @@ public sealed class OrdersController : ApiControllerBase
         [FromServices]
         IRequestHandler<GetCustomerOrdersQuery,
             Result<PagedResult<OrderSummaryDto>>> handler,
+        [FromServices]
+        IRequestHandler<GetCustomerOrdersByCursorQuery,
+            Result<CursorPage<OrderSummaryDto>>> cursorHandler,
+        [FromServices] IOptions<PagingOptions> paging,
         CancellationToken cancellationToken,
+        [FromQuery] string? cursor = null,
         [FromQuery] int page = PagedResult<OrderSummaryDto>.FirstPage,
         [FromQuery] int pageSize =
             PagedResult<OrderSummaryDto>.DefaultPageSize)
@@ -208,16 +229,59 @@ public sealed class OrdersController : ApiControllerBase
             return forbidden;
         }
 
-        GetCustomerOrdersQuery query = new(authenticated, page, pageSize);
-        Result<PagedResult<OrderSummaryDto>> result =
-            await handler.Handle(query, cancellationToken);
-        IActionResult response =
-            result.Match<IActionResult>(ToOkResponse, ToProblem);
+        // A parameter of the other mode is refused, and not ignored: the
+        // client would get the first page again and again.
+        IActionResult response;
+        switch (paging.Value.Mode)
+        {
+            case PagingMode.Cursor
+                when page != PagedResult<OrderSummaryDto>.FirstPage:
+                response = Problem([PagingErrors.PageNotSupported]);
+                break;
+            case PagingMode.Cursor:
+                response = await GetByCursorAsync();
+                break;
+            default:
+                response = cursor is null
+                    ? await GetByNumberAsync()
+                    : Problem([PagingErrors.CursorNotSupported]);
+                break;
+        }
+
         return response;
 
-        IActionResult ToOkResponse(PagedResult<OrderSummaryDto> orders)
+        async Task<IActionResult> GetByNumberAsync()
+        {
+            GetCustomerOrdersQuery query = new(authenticated, page, pageSize);
+            Result<PagedResult<OrderSummaryDto>> result =
+                await handler.Handle(query, cancellationToken);
+            IActionResult numbered =
+                result.Match<IActionResult>(ToNumberedResponse, ToProblem);
+            return numbered;
+        }
+
+        async Task<IActionResult> GetByCursorAsync()
+        {
+            GetCustomerOrdersByCursorQuery query =
+                new(authenticated, cursor, pageSize);
+            Result<CursorPage<OrderSummaryDto>> result =
+                await cursorHandler.Handle(query, cancellationToken);
+            IActionResult next =
+                result.Match<IActionResult>(ToCursorResponse, ToProblem);
+            return next;
+        }
+
+        IActionResult ToNumberedResponse(PagedResult<OrderSummaryDto> orders)
         {
             PagedResponse<OrderSummaryResponse> body = orders.ToResponse();
+            OkObjectResult ok = Ok(body);
+            return ok;
+        }
+
+        IActionResult ToCursorResponse(CursorPage<OrderSummaryDto> orders)
+        {
+            CursorPagedResponse<OrderSummaryResponse> body =
+                orders.ToResponse();
             OkObjectResult ok = Ok(body);
             return ok;
         }

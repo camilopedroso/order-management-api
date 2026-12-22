@@ -47,6 +47,17 @@ internal static class OrderMappings
         return response;
     }
 
+    public static CursorPagedResponse<OrderSummaryResponse> ToResponse(
+        this CursorPage<OrderSummaryDto> page)
+    {
+        List<OrderSummaryResponse> items =
+            [.. page.Items.Select(ToResponse)];
+
+        CursorPagedResponse<OrderSummaryResponse> response =
+            new(items, page.PageSize, page.NextCursor);
+        return response;
+    }
+
     private static OrderItemResponse ToResponse(OrderItemDto item)
     {
         OrderItemResponse response = new(

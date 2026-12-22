@@ -265,6 +265,7 @@ public class OrdersEndpointsTests(SqlServerFixture sqlServer)
     [InlineData(
         "/api/orders?customerId=CUST-2002", 403, "Auth.CustomerMismatch")]
     [InlineData("/api/orders?pageSize=101", 400, "Paging.InvalidPageSize")]
+    [InlineData("/api/orders?cursor=abc", 400, "Paging.CursorNotSupported")]
     public async Task A_Bad_List_Request_Should_Be_Refused(
         string url,
         int expectedStatus,
@@ -280,6 +281,38 @@ public class OrdersEndpointsTests(SqlServerFixture sqlServer)
         ((int)response.StatusCode).Should().Be(expectedStatus);
         List<string> codes = await response.ErrorCodesAsync();
         codes.Should().Equal(expectedCode);
+    }
+
+    [Fact]
+    [Trait("Category", "Api")]
+    public async Task The_Cursor_Mode_Should_Page_By_Cursor()
+    {
+        // Arrange: three orders, in an API with Paging:Mode=Cursor.
+        await using ApiFactory api = new(sqlServer, pagingMode: "Cursor");
+        HttpClient client = await api.CreateClientForAsync();
+        object body = ExampleOrder();
+        await client.PlaceOrderAsync("key-1", body);
+        await client.PlaceOrderAsync("key-2", body);
+        await client.PlaceOrderAsync("key-3", body);
+
+        // Act: the first page is the assessment's URL.
+        CursorPagedResponse<OrderSummaryResponse>? first = await client
+            .GetFromJsonAsync<CursorPagedResponse<OrderSummaryResponse>>(
+                "/api/orders?customerId=CUST-1001&page=1&pageSize=2");
+        CursorPagedResponse<OrderSummaryResponse>? last = await client
+            .GetFromJsonAsync<CursorPagedResponse<OrderSummaryResponse>>(
+                $"/api/orders?pageSize=2&cursor={first!.NextCursor}");
+        HttpResponseMessage byNumber =
+            await client.GetAsync("/api/orders?page=2&pageSize=2");
+
+        // Assert
+        first.Items.Should().HaveCount(2);
+        last!.Items.Should().ContainSingle()
+            .Which.Id.Should().Be("ORD-10001");
+        last.NextCursor.Should().BeNull();
+        byNumber.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        List<string> codes = await byNumber.ErrorCodesAsync();
+        codes.Should().Equal("Paging.PageNotSupported");
     }
 
     [Fact]
