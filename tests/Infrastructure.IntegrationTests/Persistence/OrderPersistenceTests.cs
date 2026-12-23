@@ -235,6 +235,40 @@ public class OrderPersistenceTests(SqlServerFixture sqlServer)
 
     [Fact]
     [Trait("Category", "Persistence")]
+    public async Task Two_Changes_To_The_Same_Order_Should_Save_Only_The_First()
+    {
+        // Arrange: a cancel and a payment approval read the same Pending
+        // order, so the domain accepts both changes.
+        OrderId id = await _database.PlaceAsync(
+            "key-1", new RequestedItem("TEST-001", 2));
+        await using TestScope cancel = _database.CreateScope();
+        await using TestScope approval = _database.CreateScope();
+        Order toCancel = (await cancel.Orders.GetByIdAsync(id, default))!;
+        Order toConfirm = (await approval.Orders.GetByIdAsync(id, default))!;
+        IReadOnlyList<Product> products =
+            await cancel.Products.GetByIdsAsync(["TEST-001"], default);
+        toCancel.Cancel(products).IsError.Should().BeFalse();
+        toConfirm.Confirm().IsError.Should().BeFalse();
+        await cancel.UnitOfWork.SaveChangesAsync(default);
+
+        // Act: the row version is no longer the one the approval read.
+        Func<Task> save = () => approval.UnitOfWork.SaveChangesAsync(default);
+
+        // Assert: nothing of the approval was saved, not even its message,
+        // so the warehouse never ships a cancelled order.
+        await save.Should().ThrowAsync<ConcurrencyConflictException>();
+        await using TestScope check = _database.CreateScope();
+        OrderDto? saved = await check.Queries.GetByIdAsync(id, default);
+        saved!.Status.Should().Be("Cancelled");
+        (await _database.StockOfAsync("TEST-001")).Should().Be(10);
+        List<string> types = await check.Context.OutboxMessages
+            .Select(message => message.Type)
+            .ToListAsync();
+        types.Should().BeEquivalentTo("OrderCreated", "OrderCancelled");
+    }
+
+    [Fact]
+    [Trait("Category", "Persistence")]
     public async Task An_Order_Loaded_Twice_In_A_Request_Should_Be_One_Object()
     {
         // Arrange
