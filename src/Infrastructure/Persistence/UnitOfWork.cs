@@ -22,6 +22,12 @@ namespace OrderManagement.Infrastructure.Persistence;
 ///     repositories never save.
 ///     What it translates: EF's and SqlClient's exceptions become the
 ///     Application's own, because the Application does not know them.
+///     A coupling we know about: this class knows the products and how
+///     their stock is saved, which a unit of work should not need to know.
+///     The business rules stay in the domain; only the way to save is here.
+///     Why we accept it: there are only two aggregates, and the time for
+///     this assessment is short. In a production system, the stock would
+///     be saved by a class of its own, called here in the same transaction.
 /// </remarks>
 internal sealed class UnitOfWork(
     OrderManagementDbContext context,
@@ -36,7 +42,7 @@ internal sealed class UnitOfWork(
         AddNewOrders(added);
 
         List<LoadedOrder> orders = [.. tracker.LoadedOrders];
-        CopyChanges(orders);
+        CopyStatusToRows(orders);
 
         List<StockChange> stockChanges = FindStockChanges();
 
@@ -101,7 +107,7 @@ internal sealed class UnitOfWork(
 
             foreach (StockChange change in stockChanges)
             {
-                await ApplyAsync(change, token);
+                await ApplyStockChangeAsync(change, token);
             }
 
             // Commits together, or not at all:
@@ -119,7 +125,7 @@ internal sealed class UnitOfWork(
     // stock read earlier, and would erase what another order took since
     // then. Here the database adds to the current value, so two orders for
     // the same product both succeed while there is stock for both.
-    private async Task ApplyAsync(
+    private async Task ApplyStockChangeAsync(
         StockChange change,
         CancellationToken cancellationToken)
     {
@@ -183,11 +189,18 @@ internal sealed class UnitOfWork(
         tracker.ClearAdded();
     }
 
-    private static void CopyChanges(List<LoadedOrder> orders)
+    // Where our tracker and EF's meet. Ours keeps the aggregates (Order);
+    // EF's keeps only the rows (OrderDataModel), so it does not see what
+    // changed in an aggregate until it is copied to the row.
+    // What happens next: SaveChangesAsync finds the changed row and sends
+    // UPDATE ... SET Status = @new WHERE Id = @id AND RowVersion = @read
+    // Why RowVersion: if another request changed the order after it was
+    // read, no row matches, and EF throws DbUpdateConcurrencyException.
+    private static void CopyStatusToRows(List<LoadedOrder> orders)
     {
         foreach (LoadedOrder item in orders)
         {
-            DataModelMapper.CopyChanges(item.Order, item.Row);
+            DataModelMapper.CopyStatusToRow(item.Order, item.Row);
         }
     }
 

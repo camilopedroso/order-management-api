@@ -85,7 +85,7 @@ internal static class DataModelMapper
     ///     What EF does with it: it compares with the value it read, and
     ///     updates the column only if it changed.
     /// </remarks>
-    public static void CopyChanges(Order order, OrderDataModel row)
+    public static void CopyStatusToRow(Order order, OrderDataModel row)
     {
         string status = order.Status.ToString();
         row.Status = status;
