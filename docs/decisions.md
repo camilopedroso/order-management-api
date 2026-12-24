@@ -296,6 +296,13 @@ gives money back.**
 | A payment approved after its order was cancelled, by the customer or by the deadline, is not refunded either. | The order stays Cancelled, and the log warns that the payment must be refunded. Someone has to read it. | The same consumer would solve it. |
 | A shipment of an order that was cancelled at the last moment is only logged. | Someone has to arrange the return of the goods. | Publish a message that starts the return. |
 
+**Orders and stock.**
+
+| Limitation | Consequence | What we would do |
+|---|---|---|
+| The unit of work is coupled to the products: it knows how their stock is saved (`src/Infrastructure/Persistence/UnitOfWork.cs`). | The business rules stay in the domain, but another aggregate with its own way of being saved would mean changing this class. | A class of its own to save the stock, called in the same transaction. It would be an item in the backlog. |
+| Two identical requests, sent at the same instant, compete for the last units. | One creates the order, and the other may get a 409 `Product.InsufficientStock` instead of that order. No duplicate is created, and sending the request again with the same key returns the order. | Look for the key once more before answering that there is not enough stock. |
+
 **Messages.**
 
 | Limitation | Consequence | What we would do |
